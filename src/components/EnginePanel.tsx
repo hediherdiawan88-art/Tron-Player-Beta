@@ -75,10 +75,10 @@ export function EnginePanel({
       {/* Header + AI Auto-Enhance Trigger */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="font-display text-xl font-semibold text-white tracking-tight">
+          <h2 className="font-display text-xl font-semibold text-[#262B35] tracking-tight">
             Mesin AI & Akselerasi Perangkat Keras
           </h2>
-          <p className="text-sm text-slate-400 mt-0.5 max-w-2xl">
+          <p className="text-sm text-[#58616F] mt-0.5 max-w-2xl">
             Atur shader video GPU, DSP audio CPU, dan jalur proyeksi profil WebNN NPU/GPU yang opsional.
           </p>
         </div>
@@ -87,7 +87,7 @@ export function EnginePanel({
           type="button"
           onClick={onAiAutoEnhance}
           disabled={isAiBusy}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium bg-[#38BDF8] text-[#0A0B0E] hover:bg-[#7DD3FC] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium pearl-primary bg-[#D65C26] text-white hover:bg-[#F4A66B] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Sparkles className="w-4 h-4" />
           {isAiBusy ? 'Menganalisis Media...' : DESKTOP?'Optimasi DSP Lokal':'Peningkatan AI Otomatis'}
@@ -95,16 +95,16 @@ export function EnginePanel({
       </div>
 
       {/* AI Goal & Result */}
-      <div className="bg-[#111318] border border-white/[0.08] rounded-xl p-5 space-y-4">
+      <div className="bg-[#F2F4F7] border border-black/[0.08] rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm font-medium text-white">
-            <Sparkles className="w-4 h-4 text-[#38BDF8]" />
+          <div className="flex items-center gap-2 text-sm font-medium text-[#262B35]">
+            <Sparkles className="w-4 h-4 text-[#D65C26]" />
             <span>Target Optimasi AI</span>
           </div>
           <select
             value={aiGoal}
             onChange={(e) => onAiGoalChange(e.target.value)}
-            className="bg-[#0A0B0E] border border-white/15 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-[#38BDF8] max-w-full"
+            className="bg-[#E6E9EE] border border-black/15 rounded-lg px-3 py-1.5 text-xs text-[#353B46] focus:outline-none focus:border-[#D65C26] max-w-full"
           >
             {AI_GOALS.map((g) => (
               <option key={g} value={g}>
@@ -121,16 +121,16 @@ export function EnginePanel({
         )}
 
         {aiSummary ? (
-          <div className="pt-3 border-t border-white/[0.08] space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-              <span className="font-medium text-[#38BDF8]">{aiSummary.profileName}</span>
+          <div className="pt-3 border-t border-black/[0.08] space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#58616F]">
+              <span className="font-medium text-[#D65C26]">{aiSummary.profileName}</span>
               <span aria-hidden="true">·</span>
               <span>Rekomendasi mesin: {aiSummary.recommendedEngine.toUpperCase()}</span>
             </div>
-            <p className="text-sm text-slate-200 leading-relaxed">{aiSummary.summary}</p>
+            <p className="text-sm text-[#353B46] leading-relaxed">{aiSummary.summary}</p>
           </div>
         ) : (
-          <p className="text-xs text-slate-400 leading-relaxed">
+          <p className="text-xs text-[#58616F] leading-relaxed">
             {DESKTOP?'Statistik audio dan video diproses di perangkat. Perhitungan profil mencoba WebNN sesuai mode; jika tidak didukung, CPU menjadi cadangan. Tidak ada media dikirim ke layanan AI.':'Saat tombol ditekan, statistik audio/video dikirim ke mesin AI server untuk optimasi profil.'}
           </p>
         )}
@@ -138,8 +138,8 @@ export function EnginePanel({
 
       {/* Compute Routing Modes */}
       <div className="space-y-3">
-        <div className="flex items-center gap-2 text-sm font-medium text-white">
-          <Cpu className="w-4 h-4 text-slate-300" />
+        <div className="flex items-center gap-2 text-sm font-medium text-[#262B35]">
+          <Cpu className="w-4 h-4 text-[#535B69]" />
           <span>Mode Pemrosesan Utama</span>
         </div>
 
@@ -153,12 +153,12 @@ export function EnginePanel({
                 onClick={() => onComputeModeChange(opt.id)}
                 className={`text-left p-4 rounded-xl border transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#38BDF8]/10 border-[#38BDF8]/60 text-white'
-                    : 'bg-[#111318] border-white/[0.08] text-slate-300 hover:border-white/20'
+                    ? 'bg-[#D65C26]/10 border-[#D65C26]/60 text-[#262B35]'
+                    : 'bg-[#F2F4F7] border-black/[0.08] text-[#535B69] hover:border-black/20'
                 }`}
               >
                 <div className="text-sm font-semibold">{opt.title}</div>
-                <p className="text-xs text-slate-400 mt-1.5 leading-relaxed">{opt.desc}</p>
+                <p className="text-xs text-[#58616F] mt-1.5 leading-relaxed">{opt.desc}</p>
               </button>
             );
           })}
@@ -166,13 +166,13 @@ export function EnginePanel({
       </div>
 
       {/* GPU Video Enhancement Shaders */}
-      <div className="bg-[#111318] border border-white/[0.08] rounded-xl p-5 space-y-5">
+      <div className="bg-[#F2F4F7] border border-black/[0.08] rounded-xl p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <MonitorPlay className="w-4 h-4 text-[#38BDF8]" />
+            <MonitorPlay className="w-4 h-4 text-[#D65C26]" />
             <div>
-              <h3 className="text-sm font-semibold text-white">Peningkatan Gambar & Shader Video GPU</h3>
-              <p className="text-xs text-slate-400">
+              <h3 className="text-sm font-semibold text-[#262B35]">Peningkatan Gambar & Shader Video GPU</h3>
+              <p className="text-xs text-[#58616F]">
                 Pipeline aktif: {pipeline.videoPath}
               </p>
             </div>
@@ -184,8 +184,8 @@ export function EnginePanel({
               onClick={() => onShaderChange({ enabled: !shader.enabled })}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
                 shader.enabled
-                  ? 'bg-[#38BDF8]/15 border-[#38BDF8]/50 text-[#38BDF8]'
-                  : 'bg-[#171A22] border-white/10 text-slate-300'
+                  ? 'bg-[#D65C26]/15 border-[#D65C26]/50 text-[#D65C26]'
+                  : 'bg-[#E5E9EE] border-black/10 text-[#535B69]'
               }`}
             >
               {shader.enabled ? 'Shader Aktif' : 'Nonaktif'}
@@ -195,8 +195,8 @@ export function EnginePanel({
               onClick={() => onShaderChange({ splitCompare: !shader.splitCompare })}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
                 shader.splitCompare
-                  ? 'bg-white text-[#0A0B0E] border-white'
-                  : 'bg-[#171A22] border-white/10 text-slate-300 hover:text-white'
+                  ? 'bg-white text-[#22252C] border-white'
+                  : 'bg-[#E5E9EE] border-black/10 text-[#535B69] hover:text-[#262B35]'
               }`}
             >
               Split Asli/GPU
@@ -204,7 +204,7 @@ export function EnginePanel({
             <button
               type="button"
               onClick={onResetShader}
-              className="p-1.5 rounded-lg bg-[#171A22] border border-white/10 text-slate-300 hover:text-white cursor-pointer"
+              className="p-1.5 rounded-lg bg-[#E5E9EE] border border-black/10 text-[#535B69] hover:text-[#262B35] cursor-pointer"
               title="Reset shader video"
               aria-label="Reset shader video"
             >
@@ -282,12 +282,12 @@ export function EnginePanel({
 
       {/* Real Hardware Capabilities Summary */}
       <div className="space-y-3">
-        <div className="flex items-center gap-2 text-sm font-medium text-white">
-          <Sliders className="w-4 h-4 text-slate-300" />
+        <div className="flex items-center gap-2 text-sm font-medium text-[#262B35]">
+          <Sliders className="w-4 h-4 text-[#535B69]" />
           <span>Kapabilitas Perangkat Terdeteksi</span>
         </div>
 
-        <div className="divide-y divide-white/[0.07] border-y border-white/[0.08] text-sm">
+        <div className="divide-y divide-white/[0.07] border-y border-black/[0.08] text-sm">
           <CapabilityRow
             label="NPU (WebNN)"
             value={capabilities ? capabilities.npuLabel : 'Memeriksa...'}
@@ -334,8 +334,8 @@ function ShaderSlider({
   return (
     <label className="block space-y-2">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-medium text-slate-300">{label}</span>
-        <span className="font-mono-tabular text-slate-400">{display}</span>
+        <span className="font-medium text-[#535B69]">{label}</span>
+        <span className="font-mono-tabular text-[#58616F]">{display}</span>
       </div>
       <input
         type="range"
@@ -353,10 +353,10 @@ function ShaderSlider({
 function CapabilityRow({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
     <div className="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
-      <span className="text-slate-400 shrink-0 sm:w-44">{label}</span>
+      <span className="text-[#58616F] shrink-0 sm:w-44">{label}</span>
       <div className="sm:text-right min-w-0">
-        <div className="text-slate-100 font-medium truncate">{value}</div>
-        <div className="text-xs text-slate-500">{detail}</div>
+        <div className="text-[#353B46] font-medium truncate">{value}</div>
+        <div className="text-xs text-[#697380]">{detail}</div>
       </div>
     </div>
   );

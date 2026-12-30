@@ -52,10 +52,10 @@ export function EqualizerPanel({
       {/* Header row */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="font-display text-xl font-semibold text-white tracking-tight">
+          <h2 className="font-display text-xl font-semibold text-[#262B35] tracking-tight">
             Equalizer & Pemrosesan Audio
           </h2>
-          <p className="text-sm text-slate-400 mt-0.5">
+          <p className="text-sm text-[#58616F] mt-0.5">
             10-band parametrik Web Audio dengan lebar stereo dan kompresor dinamika adaptif.
           </p>
         </div>
@@ -66,8 +66,8 @@ export function EqualizerPanel({
             onClick={() => onUpdateDsp({ enabled: !dsp.enabled })}
             className={`px-3.5 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
               dsp.enabled
-                ? 'bg-[#38BDF8]/15 border-[#38BDF8]/50 text-[#38BDF8]'
-                : 'bg-[#171A22] border-white/10 text-slate-300 hover:text-white'
+                ? 'bg-[#D65C26]/15 border-[#D65C26]/50 text-[#D65C26]'
+                : 'bg-[#E5E9EE] border-black/10 text-[#535B69] hover:text-[#262B35]'
             }`}
           >
             {dsp.enabled ? 'DSP Aktif' : 'Bypass (Asli)'}
@@ -77,7 +77,7 @@ export function EqualizerPanel({
             type="button"
             onClick={onAiAutoEnhance}
             disabled={isAiBusy}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-[#38BDF8] text-[#0A0B0E] hover:bg-[#7DD3FC] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium pearl-primary bg-[#D65C26] text-white hover:bg-[#F4A66B] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
             {isAiBusy ? 'Menganalisis...' : 'Optimasi AI'}
@@ -86,7 +86,7 @@ export function EqualizerPanel({
           <button
             type="button"
             onClick={onResetFlat}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 hover:text-white bg-[#171A22] border border-white/10 hover:border-white/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#535B69] hover:text-[#262B35] bg-[#E5E9EE] border border-black/10 hover:border-black/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Reset
@@ -95,7 +95,7 @@ export function EqualizerPanel({
       </div>
 
       {/* Live Spectrum + EQ Curve */}
-      <div className="h-44 w-full bg-[#111318] border border-white/[0.08] rounded-xl p-4 overflow-hidden">
+      <div className="h-44 w-full bg-[#F2F4F7] border border-black/[0.08] rounded-xl p-4 overflow-hidden">
         <VisualizerCanvas
           mode="spectrum-eq"
           isPlaying={isPlaying}
@@ -107,7 +107,7 @@ export function EqualizerPanel({
       {/* Preset strip */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-medium text-slate-400">Preset Equalizer</span>
+          <span className="text-xs font-medium text-[#58616F]">Preset Equalizer</span>
           <div className="flex items-center gap-2">
             {activePreset?.isCustom && (
               <button
@@ -127,20 +127,20 @@ export function EqualizerPanel({
                   onChange={(e) => setNewPresetName(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSave()}
                   placeholder="Nama preset..."
-                  className="bg-[#0A0B0E] border border-white/15 rounded-md px-2.5 py-1 text-xs text-white focus:outline-none focus:border-[#38BDF8] w-36"
+                  className="bg-[#E6E9EE] border border-black/15 rounded-md px-2.5 py-1 text-xs text-[#262B35] focus:outline-none focus:border-[#D65C26] w-36"
                   autoFocus
                 />
                 <button
                   type="button"
                   onClick={handleSave}
-                  className="px-2.5 py-1 rounded-md text-xs font-medium bg-[#38BDF8] text-[#0A0B0E] cursor-pointer"
+                  className="px-2.5 py-1 rounded-md text-xs font-medium pearl-primary bg-[#D65C26] text-white cursor-pointer"
                 >
                   Simpan
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowSaveInput(false)}
-                  className="px-2 py-1 text-xs text-slate-400 hover:text-white cursor-pointer"
+                  className="px-2 py-1 text-xs text-[#58616F] hover:text-[#262B35] cursor-pointer"
                 >
                   Batal
                 </button>
@@ -149,7 +149,7 @@ export function EqualizerPanel({
               <button
                 type="button"
                 onClick={() => setShowSaveInput(true)}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 hover:text-[#38BDF8] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#535B69] hover:text-[#D65C26] transition-colors cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" />
                 Simpan Preset
@@ -168,8 +168,8 @@ export function EqualizerPanel({
                 onClick={() => onApplyPreset(preset)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
                   active
-                    ? 'bg-white text-[#0A0B0E] border-white'
-                    : 'bg-[#171A22] text-slate-300 border-white/[0.08] hover:border-white/20 hover:text-white'
+                    ? 'bg-white text-[#22252C] border-white'
+                    : 'bg-[#E5E9EE] text-[#535B69] border-black/[0.08] hover:border-black/20 hover:text-[#262B35]'
                 }`}
               >
                 {preset.name}
@@ -180,7 +180,7 @@ export function EqualizerPanel({
       </div>
 
       {/* 10-Band Vertical Sliders */}
-      <div className="bg-[#111318] border border-white/[0.08] rounded-xl p-5">
+      <div className="bg-[#F2F4F7] border border-black/[0.08] rounded-xl p-5">
         <div className="grid grid-cols-5 sm:grid-cols-10 gap-x-2 gap-y-5">
           {EQ_LABELS.map((label, idx) => {
             const val = dsp.bands[idx] ?? 0;
@@ -189,7 +189,7 @@ export function EqualizerPanel({
               <div key={label} className="flex flex-col items-center gap-2.5">
                 <span
                   className={`font-mono-tabular text-[11px] font-medium ${
-                    Math.abs(val) < 0.05 ? 'text-slate-500' : 'text-[#38BDF8]'
+                    Math.abs(val) < 0.05 ? 'text-[#697380]' : 'text-[#D65C26]'
                   }`}
                 >
                   {formatted}
@@ -198,7 +198,7 @@ export function EqualizerPanel({
                 <div className="relative h-36 w-8 flex items-center justify-center">
                   <div className="absolute inset-y-1 w-[3px] rounded-full bg-white/[0.1]" />
                   <div
-                    className="absolute w-[3px] rounded-full bg-[#38BDF8]"
+                    className="absolute w-[3px] rounded-full bg-[#D65C26]"
                     style={{
                       bottom: val >= 0 ? '50%' : `${50 + (val / 12) * 50}%`,
                       height: `${(Math.abs(val) / 12) * 50}%`,
@@ -215,14 +215,14 @@ export function EqualizerPanel({
                     className="tron-eq-vertical relative z-10 h-36 w-8 opacity-0 cursor-ns-resize"
                   />
                   <div
-                    className="pointer-events-none absolute w-4 h-4 rounded-full bg-[#F8FAFC] border-2 border-[#0A0B0E] shadow-[0_0_0_1px_rgba(56,189,248,0.65)] transition-transform"
+                    className="pointer-events-none absolute w-4 h-4 rounded-full bg-[#F8FAFC] border-2 border-[#E6E9EE] shadow-[0_0_0_1px_rgba(56,189,248,0.65)] transition-transform"
                     style={{
                       bottom: `calc(${((val + 12) / 24) * 100}% - 8px)`,
                     }}
                   />
                 </div>
 
-                <span className="font-mono-tabular text-xs text-slate-400">{label}</span>
+                <span className="font-mono-tabular text-xs text-[#58616F]">{label}</span>
               </div>
             );
           })}
@@ -279,20 +279,20 @@ export function EqualizerPanel({
 
         <div className="flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-300">Kompresor Adaptif</span>
+            <span className="text-xs font-medium text-[#535B69]">Kompresor Adaptif</span>
             <button
               type="button"
               onClick={() => onUpdateDsp({ compressorEnabled: !dsp.compressorEnabled, activePresetId: 'custom' })}
               className={`px-2.5 py-0.5 rounded text-xs font-medium cursor-pointer transition-colors ${
                 dsp.compressorEnabled
-                  ? 'bg-[#38BDF8]/20 text-[#38BDF8]'
-                  : 'bg-white/5 text-slate-400 hover:text-white'
+                  ? 'bg-[#D65C26]/20 text-[#D65C26]'
+                  : 'bg-white/5 text-[#58616F] hover:text-[#262B35]'
               }`}
             >
               {dsp.compressorEnabled ? 'Aktif' : 'Nonaktif'}
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-3 text-[11px] text-slate-400">
+          <div className="grid grid-cols-2 gap-3 text-[11px] text-[#58616F]">
             <label className="space-y-1">
               <div className="flex justify-between font-mono-tabular">
                 <span>Threshold</span>
@@ -344,8 +344,8 @@ function MacroSlider({ label, value, min, max, step, display, onChange }: MacroS
   return (
     <label className="block space-y-2">
       <div className="flex items-center justify-between text-xs">
-        <span className="font-medium text-slate-300">{label}</span>
-        <span className="font-mono-tabular text-slate-400">{display}</span>
+        <span className="font-medium text-[#535B69]">{label}</span>
+        <span className="font-mono-tabular text-[#58616F]">{display}</span>
       </div>
       <input
         type="range"

@@ -128,3 +128,56 @@ input[type="range"].tron-eq-vertical {
     scroll-behavior: auto !important;
   }
 }
+
+/* Pearl Studio: soft raised surfaces, warm glass and accessible dark ink */
+:root {color-scheme:light;--tron-bg:#e6e9ee;--tron-surface:#f5f6f8;--tron-accent:#d65c26;--tron-text:#242934;--tron-text-muted:#596171;}
+.pearl-app {background:radial-gradient(ellipse at 0 0,#fff 0,transparent 50%),linear-gradient(135deg,#e7e9ef,#dce1e8); color:#252a35}
+.pearl-app header,.pearl-app footer,.pearl-app aside {background:linear-gradient(165deg,rgba(255,255,255,.88),rgba(238,241,245,.83));border-color:rgba(255,255,255,.7);box-shadow:0 5px 20px #8a929f16;backdrop-filter:blur(12px)}
+.pearl-app header nav {gap:8px;padding:5px;border-radius:25px;background:#e6e9ef;box-shadow:inset 3px 3px 8px #a9b0bd60,inset -3px -3px 8px #fff}
+.pearl-app header nav button {padding:9px 17px;border-radius:22px;}
+.pearl-app header nav button:has(span){color:#ad471f;background:linear-gradient(145deg,#fff,#f2f4f8);box-shadow:0 3px 6px #8b96ab3b,inset 0 1px 1px #fff}
+.pearl-app header nav button span {display:none;}
+.pearl-app button:not(.mini-graph){transition:transform .16s ease,box-shadow .16s ease,background .16s ease;}
+.pearl-app button:active:not(:disabled){transform:scale(.97);}
+.pearl-app button:focus-visible{outline:2px solid #b94a20;outline-offset:2px;}
+.pearl-app button[class*="rounded-lg"]:not([class*="bg-transparent"]),.pearl-app button[class*="rounded-md"],.pearl-pill,.pearl-mini-button {border-radius:22px;background-image:linear-gradient(155deg,#ffffff8f,transparent 65%);box-shadow:0 3px 6px #707a8a24,inset 0 1px 2px #ffffffb8;border-color:#ffffff99;}
+.pearl-app button[class*="bg-\[\#D65C26\]"]{background:linear-gradient(145deg,#ed975a,#cf5125);color:white;box-shadow:0 3px 9px #d66b3655,inset 0 1px 1px #ffddba}
+.pearl-app main .rounded-xl:not([class*="aspect-"]),.pearl-app main .rounded-2xl{border-radius:25px;box-shadow:8px 8px 22px #9da6b339,-6px -6px 19px #ffffffd6,inset 0 1px 1px #ffffffb9;border-color:#ffffffc4}
+.pearl-app input[type="range"].tron-slider::-webkit-slider-runnable-track{background:linear-gradient(90deg,#f09a59,#db642e 25%,#c8ccd3 25%);box-shadow:inset 0 1px 4px #9098a650;height:5px;border-radius:999px}
+.pearl-app input[type="range"].tron-slider::-webkit-slider-thumb{background:#fafbfc;border:1px solid #ffffff;box-shadow:0 2px 5px #7a573db0,0 0 0 1px #e48b53; width:16px;height:16px;margin-top:-6px}
+.pearl-app input[type="range"]{accent-color:#e5783d}
+.pearl-app input:not([type="range"]),.pearl-app textarea,.pearl-app select {border-radius:16px;box-shadow:inset 2px 2px 6px #a9b0bd30,inset -2px -2px 6px #fff9;}
+.tron-scroll::-webkit-scrollbar-thumb{background:#a9b0ba8c}
+.pearl-pill,.pearl-mini-button{display:inline-flex;align-items:center;gap:7px;padding:8px 12px;background:#f8f9fb;color:#333944;border:1px solid white;font-weight:600;cursor:pointer}
+.pearl-pill:disabled{opacity:.45;cursor:default;}
+.playlist-notice{font-size:10px;letter-spacing:.02em;color:#695348;padding:0 4px 9px}
+.pearl-disc{position:relative;aspect-ratio:1;max-width:238px;width:100%;margin:auto;border-radius:50%;background:linear-gradient(140deg,#fff,#eceef2 58%,#dde0e5);box-shadow:12px 14px 25px #9199a754,-10px -10px 23px #fff,inset 0 2px 4px #ffffff}
+.disc-ring,.disc-grooves,.disc-center,.disc-highlight{position:absolute;inset:0;border-radius:50%}
+.disc-ring{inset:9%;background:repeating-conic-gradient(from 0deg,#ed874d 0deg 2.4deg,#ffcf9e 3deg 4deg,transparent 4.5deg 6deg);mask:radial-gradient(transparent 58%,black 59% 71%,transparent 72%);}
+.disc-grooves{inset:17%;background:repeating-radial-gradient(circle,#fff0 0 4px,#b2b6bf40 4px 5px,#fff9 5px 6px);border:1px solid #fff}
+.disc-center{inset:29%;overflow:hidden;display:grid;place-items:center;background:radial-gradient(circle at 30% 30%,#fff,#eaa172);box-shadow:0 3px 10px #9e502e55}
+.disc-center img{width:100%;height:100%;object-fit:cover;opacity:.94}
+.disc-center span{font-size:14px;font-weight:900;letter-spacing:3px;color:#a84c24}
+.disc-highlight{inset:0;background:conic-gradient(from 20deg,transparent,#fff5 35deg,transparent 70deg,transparent 200deg,#fff8 236deg,transparent 266deg);pointer-events:none}
+.spinning .disc-ring,.spinning .disc-center,.spinning .disc-grooves{animation:pearl-spin 16s linear infinite;}
+@keyframes pearl-spin{to{transform:rotate(360deg)}}
+.pearl-splash{position:fixed;z-index:100;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:radial-gradient(circle at 50% 45%,#fff,#e0e4eb 75%);color:#2b303b}
+.pearl-splash strong{font-size:32px;letter-spacing:.17em;font-weight:800}.pearl-splash strong span{color:#cf592c;font-weight:400}.pearl-splash small{letter-spacing:.23em;font-size:10px;color:#6d7480}
+.splash-logo{width:180px;height:180px;position:relative;border-radius:50%;background:linear-gradient(140deg,#fff,#e0e4eb);box-shadow:10px 10px 25px #a9aebc70,-8px -8px 24px white;display:grid;place-items:center}
+.orbit-ring{position:absolute;inset:12px;border-radius:50%;border:3px solid #eec1a8;border-left-color:#e47537;border-bottom-color:#fff;animation:pearl-spin 1.25s linear infinite}
+.splash-eq{height:78px;width:128px;display:flex;align-items:center;justify-content:center;gap:3px}
+.splash-eq i{width:5px;background:linear-gradient(#f9cfaa,#d9602e);border-radius:9px;animation:bar-bloom .58s alternate infinite ease-in-out;box-shadow:0 0 5px #f7c395}
+@keyframes bar-bloom{from{transform:scaleY(.35)}to{transform:scaleY(1)}}
+.splash-track{height:5px;width:170px;border-radius:12px;background:#d6dae2;overflow:hidden;box-shadow:inset 1px 1px 3px #a7aeba}.splash-track i{display:block;height:100%;background:linear-gradient(90deg,#f6c69d,#de713c);animation:loading-pearl 1.8s ease both}
+@keyframes loading-pearl{from{width:4%}to{width:100%}}
+.mini-mode .pearl-dashboard{display:none!important}.pearl-mini{padding:10px 12px 8px;border-radius:20px;flex:1;display:flex;flex-direction:column;justify-content:space-between;background:linear-gradient(145deg,#fff,#e2e6ed);border:1px solid white;box-shadow:inset 0 1px 4px white;color:#272c36;min-height:0}
+.mini-top,.mini-bottom{display:flex;align-items:center;gap:8px}.mini-top strong{font-size:11px;letter-spacing:.15em}.mini-title{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;}
+.mini-dot{width:7px;height:7px;border-radius:100%;background:#e57332;box-shadow:0 0 7px #eb995f}
+.mini-top button,.mini-bottom button{background:#fafbfc;padding:6px;border-radius:50%;box-shadow:1px 2px 6px #afb6c5a0;cursor:pointer}.mini-bottom span{flex:1;color:#946142;font-size:9px;letter-spacing:.12em;font-weight:700}.mini-graph{width:100%;flex:1;min-height:32px;max-height:65px;cursor:pointer}
+@media(prefers-reduced-motion:reduce){.spinning .disc-ring,.spinning .disc-center,.spinning .disc-grooves,.splash-eq i,.orbit-ring{animation:none!important}}
+.pearl-app input[type="range"].tron-slider::-webkit-slider-runnable-track{background:linear-gradient(90deg,#e8894c var(--fill,0%),#c8ccd3 var(--fill,0%));}
+.pearl-app input[aria-label="Posisi pemutaran"].tron-slider::-webkit-slider-runnable-track{background:transparent;box-shadow:none}
+.pearl-app button.pearl-primary{background:linear-gradient(145deg,#f1a36d,#d15c2a)!important;color:#33190f!important;text-shadow:0 1px #ffd7b0;box-shadow:0 4px 10px #b26b4250,inset 0 1px 2px #ffe8d2!important;font-weight:650}
+.pearl-app button.pearl-primary:hover{background:linear-gradient(145deg,#ffc28d,#e57840)!important}
+.pearl-app button.pearl-primary:disabled{opacity:.55}
+.pearl-app footer button[aria-label="Putar"],.pearl-app footer button[aria-label="Jeda"]{background:linear-gradient(145deg,#f5aa70,#d9652d);color:#fff;box-shadow:0 4px 10px #c67a4a40,inset 0 1px 2px #ffffffbd}

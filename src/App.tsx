@@ -21,6 +21,9 @@ import { LyricsPanel } from './components/LyricsPanel';
 import { PlaylistSidebar } from './components/PlaylistSidebar';
 import { UrlModal } from './components/UrlModal';
 import { VideoStage } from './components/VideoStage';
+import { Splash, OrbitDisc, MiniPlayer, MiniButton } from './components/PearlStudio';
+import { storeFile, removeFile, removeAllFiles, savePlaylist, restorePlaylist } from './engine/playlistStore';
+import { desktopHost, transcribe } from './engine/nativeBridge';
 import { VisualizerCanvas } from './components/VisualizerCanvas';
 import { audioEngine } from './engine/audioEngine';
 import { DESKTOP,localEnhance,localFormatLyrics } from './engine/localEnhance';
@@ -82,6 +85,12 @@ export default function App() {
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [urlModalOpen, setUrlModalOpen] = useState(false);
 
+  const [splash,setSplash]=useState(true);
+  const dismissSplash=useCallback(()=>setSplash(false),[]);
+  const [mini,setMini]=useState(false);
+  const [playlistReady,setPlaylistReady]=useState(false);
+  const persistSafe=useRef(true);
+  const [playlistNotice,setPlaylistNotice]=useState('Memuat pustaka…');
   const [tracks, setTracks] = useState<MediaTrack[]>(INITIAL_DEMO_TRACKS);
   const localUrls=useRef(new Set<string>());
   const [currentTrackId, setCurrentTrackId] = useState<string>(INITIAL_DEMO_TRACKS[0].id);
@@ -143,6 +152,27 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3600);
   }, []);
 
+  useEffect(()=>{
+    let alive=true;
+    restorePlaylist().then(result=>{
+      if(!alive)return;
+      if(result){for(const track of result.tracks)if(track.isLocalFile)localUrls.current.add(track.src);setTracks(result.tracks);setCurrentTrackId(result.current);if(result.missing)showToast('Sebagian file lokal tidak tersedia.', 'error');}
+      setPlaylistReady(true);
+    }).catch(()=>{if(alive){persistSafe.current=false;setPlaylistReady(true);showToast('Gagal membuka playlist lama; penyimpanan lama tidak ditimpa.', 'error');}});
+    return()=>{alive=false;};
+  },[showToast]);
+  useEffect(()=>{
+    if(!playlistReady)return;
+    if(!persistSafe.current){setPlaylistNotice('Pustaka lama gagal dibuka; tidak ditimpa');return;}
+    try{savePlaylist(tracks,currentTrackId);setPlaylistNotice(tracks.some(t=>t.isLocalFile&&!t.savedLocal)?'File sedang disimpan / belum tersimpan':'Playlist tersimpan otomatis');}
+    catch{setPlaylistNotice('Penyimpanan playlist gagal');}
+  },[tracks,currentTrackId,playlistReady]);
+  useEffect(()=>{
+    const host=desktopHost();if(!host)return;
+    const cb=(e:MessageEvent)=>{if(e.data?.type==='mini')setMini(Boolean(e.data.active));};
+    host.addEventListener('message',cb);return()=>host.removeEventListener('message',cb);
+  },[]);
+  const cycleVisualizer=useCallback(()=>setVisualizerMode(old=>VISUALIZER_MODES[(VISUALIZER_MODES.findIndex(m=>m.id===old)+1)%VISUALIZER_MODES.length].id),[]);
   // Persist user preferences
   useEffect(() => {
     try {
@@ -386,10 +416,12 @@ export default function App() {
   // Import local files (audio, video, lyrics)
   const importFiles = useCallback(
     (fileList: FileList | File[]) => {
+      if(!playlistReady){showToast('Tunggu pustaka selesai dibuka.');return;}
       const files = Array.from(fileList);
       if (files.length === 0) return;
 
       const addedTracks: MediaTrack[] = [];
+      const pendingFiles: Array<[string,File]>=[];
       let attachedLyrics = 0;
 
       for (const file of files) {
@@ -416,6 +448,7 @@ export default function App() {
           src: url,
           isLocalFile: true,
         });
+        pendingFiles.push([addedTracks[addedTracks.length-1].id,file]);
       }
 
       for(const file of files.filter(f=>LYRIC_EXT.test(f.name))){
@@ -426,6 +459,7 @@ export default function App() {
       }
       if (addedTracks.length > 0) {
         setTracks((prev) => [...addedTracks, ...prev]);
+        for(const [id,file] of pendingFiles)storeFile(id,file).then(()=>{setTracks(prev=>{if(!prev.some(t=>t.id===id)){void removeFile(id);return prev;}return prev.map(t=>t.id===id?{...t,savedLocal:true}:t);});}).catch(()=>showToast('Media dapat diputar, tetapi gagal disimpan permanen (ruang penyimpanan).','error'));
         setCurrentTrackId(addedTracks[0].id);
         setIsPlaying(true);
         setActiveTab('player');
@@ -434,7 +468,7 @@ export default function App() {
         showToast('Format file belum dikenali. Pilih audio, video, atau lirik (.lrc/.srt/.vtt).', 'error');
       }
     },
-    [currentTrackId, showToast]
+    [currentTrackId, showToast,playlistReady]
   );
 
   // Add stream URL
@@ -467,7 +501,7 @@ export default function App() {
       const tag = (e.target as HTMLElement)?.tagName;
       if ((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='o') {e.preventDefault();fileInputRef.current?.click();return;}
       if(e.ctrlKey||e.metaKey||e.altKey)return;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag==='BUTTON') return;
 
       if (e.code === 'Space') {
         e.preventDefault();
@@ -588,12 +622,18 @@ export default function App() {
 
   // AI Lyrics handler
   const handleAiLyricsAction = useCallback(
-    async (mode: 'translate' | 'generate_sync' | 'format_lrc', targetLanguage: string) => {
+    async (mode: 'translate' | 'generate_sync' | 'format_lrc' | 'transcribe_online' | 'transcribe_offline', targetLanguage: string) => {
       if (!currentTrack || isAiBusy) return;
       setIsAiBusy(true);
       try {
         if(DESKTOP){
-          if(mode!=='format_lrc') throw Error('Windows offline: impor lirik sendiri; generasi dan terjemahan daring tidak diaktifkan.');
+          if(mode==='transcribe_online'||mode==='transcribe_offline'||mode==='generate_sync'){
+            const lrc=await transcribe(mode==='transcribe_online'?'online':'offline');
+            if(!lrc.trim())throw Error('Tidak ada teks vokal yang terdeteksi.');
+            setTracks(prev=>prev.map(t=>t.id===currentTrack.id?{...t,lrcText:lrc}:t));
+            showToast('Draf transkripsi tersedia. Periksa teks dan waktu, lalu koreksi bila perlu.');return;
+          }
+          if(mode!=='format_lrc') throw Error('Terjemahan offline belum tersedia. Gunakan teks dari file lirik.');
           const lrc=localFormatLyrics(currentTrack.lrcText||'',duration||currentTrack.duration);
           if(!lrc)throw Error('Masukkan teks lirik terlebih dahulu.');
           setTracks(prev=>prev.map(t=>t.id===currentTrack.id?{...t,lrcText:lrc}:t));
@@ -706,11 +746,11 @@ export default function App() {
     }
   };
 
-  const clearAll=()=>{getActiveMediaEl()?.pause();for(const el of [audioRef.current,videoRef.current])if(el){el.removeAttribute('src');el.load();}for(const url of localUrls.current) URL.revokeObjectURL(url);localUrls.current.clear();setTracks([]);setCurrentTrackId('');setIsPlaying(false);};
+  const clearAll=()=>{if(!window.confirm('Hapus playlist dan salinan media tersimpan? File asli tetap aman.'))return;persistSafe.current=true;void removeAllFiles().catch(()=>showToast('Gagal membersihkan salinan tersimpan.','error'));getActiveMediaEl()?.pause();for(const el of [audioRef.current,videoRef.current])if(el){el.removeAttribute('src');el.load();}for(const url of localUrls.current) URL.revokeObjectURL(url);localUrls.current.clear();setTracks([]);setCurrentTrackId('');setIsPlaying(false);};
   useEffect(()=>()=>{for(const url of localUrls.current) URL.revokeObjectURL(url);},[]);
   const handleRemoveTrack = (id: string) => {
     const removed=tracks.find(t=>t.id===id);
-    if(removed?.isLocalFile){URL.revokeObjectURL(removed.src);localUrls.current.delete(removed.src);}
+    if(removed?.isLocalFile){void removeFile(id).catch(()=>showToast('Gagal menghapus salinan tersimpan.','error'));URL.revokeObjectURL(removed.src);localUrls.current.delete(removed.src);}
     if(id===currentTrackId)getActiveMediaEl()?.pause();
     setTracks((prev) => {
       const next = prev.filter((t) => t.id !== id);
@@ -749,7 +789,7 @@ export default function App() {
 
   return (
     <div
-      className="h-screen flex flex-col bg-[#0A0B0E] text-[#F1F5F9] overflow-hidden"
+      className={'pearl-app h-screen flex flex-col bg-[#E6E9EE] text-[#22252C] overflow-hidden '+(mini?'mini-mode':'')}
       onDragOver={(e) => {
         e.preventDefault();
         setIsDraggingFiles(true);
@@ -800,13 +840,16 @@ export default function App() {
         onError={()=>{setIsPlaying(false);showToast('Video tidak dapat didekode. Periksa codec atau URL.', 'error');}}
       />
 
+      {splash&&!mini&&<Splash onDone={dismissSplash}/>}
+      {mini&&<MiniPlayer track={currentTrack} playing={isPlaying} onToggle={togglePlay} onNext={handleNext} mode={visualizerMode} onCycle={cycleVisualizer}/>}
+      <div className="pearl-dashboard contents">
       {/* Top Bar — Strict 3-Zone Contract */}
-      <header className="h-16 shrink-0 flex items-center justify-between gap-8 px-5 sm:px-7 border-b border-white/[0.08] bg-[#0A0B0E]">
+      <header className="h-16 shrink-0 flex items-center justify-between gap-8 px-5 sm:px-7 border-b border-black/[0.08] bg-[#E6E9EE]">
         {/* Zone 1: Brand wordmark only */}
         <button
           type="button"
           onClick={() => setActiveTab('player')}
-          className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
+          className="font-display text-lg font-bold tracking-tight text-[#262B35] whitespace-nowrap shrink-0 cursor-pointer"
         >
           Tron Player{DESKTOP?' · Windows':''}
         </button>
@@ -828,12 +871,12 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveTab(id)}
                 className={`relative py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  active ? 'text-white' : 'text-slate-400 hover:text-white'
+                  active ? 'text-[#262B35]' : 'text-[#58616F] hover:text-[#262B35]'
                 }`}
               >
                 {label}
                 {active && (
-                  <span className="absolute left-0 right-0 -bottom-[21px] h-[2px] bg-[#38BDF8]" />
+                  <span className="absolute left-0 right-0 -bottom-[21px] h-[2px] bg-[#D65C26]" />
                 )}
               </button>
             );
@@ -841,18 +884,19 @@ export default function App() {
         </nav>
 
         {/* Zone 3: 1 primary CTA */}
+        <div className='flex items-center gap-2'>{DESKTOP&&desktopHost()&&<MiniButton/>}
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-white text-[#0A0B0E] hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-white text-[#22252C] hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Upload className="w-3.5 h-3.5" />
           Tambah Media
-        </button>
+        </button></div>
       </header>
 
       {/* Mobile Tab Bar */}
-      <div className="flex md:hidden items-center justify-between gap-1 px-3 py-2 border-b border-white/[0.08] bg-[#0E1015] shrink-0 overflow-x-auto">
+      <div className="flex md:hidden items-center justify-between gap-1 px-3 py-2 border-b border-black/[0.08] bg-[#E9ECF1] shrink-0 overflow-x-auto">
         {(
           [
             ['player', 'Pemutar'],
@@ -866,7 +910,7 @@ export default function App() {
             type="button"
             onClick={() => setActiveTab(id)}
             className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === id ? 'bg-[#1C2029] text-white' : 'text-slate-400'
+              activeTab === id ? 'bg-[#FFFFFF] text-[#262B35]' : 'text-[#58616F]'
             }`}
           >
             {label}
@@ -875,7 +919,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => setMobileDrawerOpen(true)}
-          className="px-3 py-1.5 rounded-md text-xs font-medium text-[#38BDF8] whitespace-nowrap shrink-0 cursor-pointer"
+          className="px-3 py-1.5 rounded-md text-xs font-medium text-[#D65C26] whitespace-nowrap shrink-0 cursor-pointer"
         >
           Playlist
         </button>
@@ -897,7 +941,7 @@ export default function App() {
                       currentTime={currentTime}
                       shader={shader}
                       useGpuShader={computeMode !== 'eco'}
-                      visible={activeTab==='player'}
+                      visible={activeTab==='player'&&!mini}
                       fpsCap={activePipeline.targetFpsCap}
                       videoRef={videoRef}
                       sourceCanvasRef={sourceCanvasRef}
@@ -909,10 +953,10 @@ export default function App() {
                     {/* Below video metadata + quick actions */}
                     <div className="flex flex-wrap items-center justify-between gap-4">
                       <div className="min-w-0">
-                        <h1 className="font-display text-2xl font-semibold text-white tracking-tight truncate">
+                        <h1 className="font-display text-2xl font-semibold text-[#262B35] tracking-tight truncate">
                           {currentTrack.title}
                         </h1>
-                        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-400 mt-1">
+                        <div className="flex flex-wrap items-center gap-2 text-sm text-[#58616F] mt-1">
                           <span>{currentTrack.artist}</span>
                           <span aria-hidden="true">·</span>
                           <span>{currentTrack.format}</span>
@@ -926,7 +970,7 @@ export default function App() {
                           type="button"
                           onClick={handleAiAutoEnhance}
                           disabled={isAiBusy}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-[#38BDF8] text-[#0A0B0E] hover:bg-[#7DD3FC] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium pearl-primary bg-[#D65C26] text-white hover:bg-[#F4A66B] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
                           {isAiBusy ? 'Menganalisis...' : 'Tingkatkan AI'}
@@ -935,14 +979,14 @@ export default function App() {
                     </div>
 
                     {/* Compact spectrum strip below video */}
-                    <div className="h-24 bg-[#111318] border border-white/[0.08] rounded-xl p-3 overflow-hidden">
+                    <div className="h-24 bg-[#F2F4F7] border border-black/[0.08] rounded-xl p-3 overflow-hidden cursor-pointer" role="button" tabIndex={0} aria-label="Ganti visualizer" onClick={cycleVisualizer} onKeyDown={e=>{if(e.key==="Enter")cycleVisualizer();}}>
                       <VisualizerCanvas
                         mode={visualizerMode}
                         isPlaying={isPlaying}
                         eqBands={dsp.bands}
                         eqEnabled={dsp.enabled}
                         targetFpsCap={activePipeline.targetFpsCap}
-                        visible={activeTab==='player'}
+                        visible={activeTab==='player'&&!mini}
                       />
                     </div>
                   </div>
@@ -950,35 +994,16 @@ export default function App() {
                   <div className="space-y-6">
                     {/* Audio Hero Split */}
                     <div className="grid grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)] gap-6 items-center">
-                      <div className="aspect-square w-full max-w-[240px] rounded-xl overflow-hidden bg-[#171A22] border border-white/[0.08] shrink-0">
-                        {currentTrack.coverUrl ? (
-                          <img
-                            src={currentTrack.coverUrl}
-                            alt={currentTrack.title}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                            style={
-                              currentTrack.coverScale
-                                ? { transform: `scale(${currentTrack.coverScale})` }
-                                : undefined
-                            }
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#171B24] to-[#0E1015] text-slate-500 font-display text-4xl font-bold">
-                            {currentTrack.title.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
-                      </div>
-
+                      <OrbitDisc track={currentTrack} playing={isPlaying&&!mini}/>
                       <div className="min-w-0 space-y-4">
                         <div className="space-y-1.5">
-                          <div className="text-xs text-slate-400">
+                          <div className="text-xs text-[#58616F]">
                             {currentTrack.album} · {currentTrack.format}
                           </div>
-                          <h1 className="font-display text-3xl sm:text-4xl font-bold text-white tracking-tight text-balance leading-tight">
+                          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#262B35] tracking-tight text-balance leading-tight">
                             {currentTrack.title}
                           </h1>
-                          <p className="text-base text-slate-300">{currentTrack.artist}</p>
+                          <p className="text-base text-[#535B69]">{currentTrack.artist}</p>
                         </div>
 
                         {/* Live lyric preview line */}
@@ -986,7 +1011,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => setActiveTab('lyrics')}
-                            className="text-left text-sm sm:text-base text-[#38BDF8] hover:text-[#7DD3FC] transition-colors cursor-pointer"
+                            className="text-left text-sm sm:text-base text-[#D65C26] hover:text-[#F4A66B] transition-colors cursor-pointer"
                           >
                             {activeLyricText || (currentLyrics.length > 0 ? currentLyrics[0].text : 'Klik untuk menambahkan lirik real-time')}
                           </button>
@@ -997,7 +1022,7 @@ export default function App() {
                             type="button"
                             onClick={handleAiAutoEnhance}
                             disabled={isAiBusy}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-[#38BDF8] text-[#0A0B0E] hover:bg-[#7DD3FC] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium pearl-primary bg-[#D65C26] text-white hover:bg-[#F4A66B] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                           >
                             <Sparkles className="w-3.5 h-3.5" />
                             {isAiBusy ? 'Menganalisis...' : DESKTOP?'Optimasi DSP Lokal':'Optimasi AI Otomatis'}
@@ -1005,14 +1030,14 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => setActiveTab('equalizer')}
-                            className="px-3.5 py-2 rounded-lg text-xs font-medium bg-[#171A22] border border-white/10 text-slate-200 hover:border-white/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                            className="px-3.5 py-2 rounded-lg text-xs font-medium bg-[#E5E9EE] border border-black/10 text-[#353B46] hover:border-black/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                           >
                             Buka Equalizer
                           </button>
                           <button
                             type="button"
                             onClick={() => setActiveTab('engine')}
-                            className="px-3.5 py-2 rounded-lg text-xs font-medium bg-[#171A22] border border-white/10 text-slate-200 hover:border-white/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                            className="px-3.5 py-2 rounded-lg text-xs font-medium bg-[#E5E9EE] border border-black/10 text-[#353B46] hover:border-black/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                           >
                             Mode: {computeMode === 'auto' ? 'Hibrida' : computeMode.toUpperCase()}
                           </button>
@@ -1021,12 +1046,12 @@ export default function App() {
                     </div>
 
                     {/* Dominant Visualizer Stage */}
-                    <div className="bg-[#111318] border border-white/[0.08] rounded-xl p-5 space-y-4">
+                    <div className="bg-[#F2F4F7] border border-black/[0.08] rounded-xl p-5 space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <span className="text-xs font-medium text-slate-400">
-                          Visualizer Audio Real-Time
+                        <span className="text-xs font-medium text-[#58616F]">
+                          {isPlaying?"Visualizer Audio Real-Time":"Visualizer · Siaga"} · klik grafik untuk mengganti
                         </span>
-                        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#0A0B0E] rounded-lg border border-white/[0.06]">
+                        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#E6E9EE] rounded-lg border border-black/[0.06]">
                           {VISUALIZER_MODES.map((m) => (
                             <button
                               key={m.id}
@@ -1034,8 +1059,8 @@ export default function App() {
                               onClick={() => setVisualizerMode(m.id)}
                               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                                 visualizerMode === m.id
-                                  ? 'bg-[#1D222D] text-white'
-                                  : 'text-slate-400 hover:text-white'
+                                  ? 'bg-[#FFFFFF] text-[#262B35]'
+                                  : 'text-[#58616F] hover:text-[#262B35]'
                               }`}
                             >
                               {m.label}
@@ -1044,24 +1069,24 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="h-56 sm:h-64 w-full">
+                      <div className="h-56 sm:h-64 w-full cursor-pointer" role="button" tabIndex={0} aria-label="Ganti visualizer" onClick={cycleVisualizer} onKeyDown={e=>{if(e.key==="Enter")cycleVisualizer();}}>
                         <VisualizerCanvas
                           mode={visualizerMode}
                           isPlaying={isPlaying}
                           eqBands={dsp.bands}
                           eqEnabled={dsp.enabled}
                           targetFpsCap={activePipeline.targetFpsCap}
-                        visible={activeTab==='player'}
+                        visible={activeTab==='player'&&!mini}
                         />
                       </div>
                     </div>
 
                     {/* AI Summary inline note (only after user runs AI) */}
                     {aiSummary && (
-                      <div className="flex flex-wrap items-baseline gap-2 text-sm text-slate-300 border-t border-white/[0.08] mt-2 pt-4">
-                        <span className="font-medium text-[#38BDF8] shrink-0">{aiSummary.profileName}</span>
-                        <span aria-hidden="true" className="text-slate-600">·</span>
-                        <span className="text-slate-400">{aiSummary.summary}</span>
+                      <div className="flex flex-wrap items-baseline gap-2 text-sm text-[#535B69] border-t border-black/[0.08] mt-2 pt-4">
+                        <span className="font-medium text-[#D65C26] shrink-0">{aiSummary.profileName}</span>
+                        <span aria-hidden="true" className="text-[#697380]">·</span>
+                        <span className="text-[#58616F]">{aiSummary.summary}</span>
                       </div>
                     )}
                   </div>
@@ -1071,17 +1096,17 @@ export default function App() {
 
             {activeTab === 'player' && !currentTrack && (
               <div className="py-24 text-center space-y-4">
-                <h1 className="font-display text-2xl font-semibold text-white">
+                <h1 className="font-display text-2xl font-semibold text-[#262B35]">
                   Belum ada media di playlist
                 </h1>
-                <p className="text-sm text-slate-400 max-w-md mx-auto">
+                <p className="text-sm text-[#58616F] max-w-md mx-auto">
                   Seret file musik atau video ke jendela ini, atau klik tombol di bawah untuk mulai memutar dengan equalizer dan shader GPU.
                 </p>
                 <div className="flex justify-center gap-3">
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-4 py-2.5 rounded-lg text-sm font-medium bg-[#38BDF8] text-[#0A0B0E] hover:bg-[#7DD3FC] cursor-pointer"
+                    className="px-4 py-2.5 rounded-lg text-sm font-medium pearl-primary bg-[#D65C26] text-white hover:bg-[#F4A66B] cursor-pointer"
                   >
                     Pilih File Media
                   </button>
@@ -1091,7 +1116,7 @@ export default function App() {
                       setTracks(INITIAL_DEMO_TRACKS);
                       setCurrentTrackId(INITIAL_DEMO_TRACKS[0].id);
                     }}
-                    className="px-4 py-2.5 rounded-lg text-sm font-medium bg-[#171A22] border border-white/10 text-white hover:border-white/25 cursor-pointer"
+                    className="px-4 py-2.5 rounded-lg text-sm font-medium bg-[#E5E9EE] border border-black/10 text-[#262B35] hover:border-black/25 cursor-pointer"
                   >
                     Muat Koleksi Demo
                   </button>
@@ -1162,13 +1187,13 @@ export default function App() {
         </main>
 
         {/* Right Persistent Desktop Sidebar (Playlist / Live Lyrics) */}
-        <aside className="hidden lg:flex flex-col min-h-0 border-l border-white/[0.08] bg-[#0D0F14] p-5">
-          <div className="flex items-center gap-1 p-1 bg-[#0A0B0E] rounded-lg border border-white/[0.06] mb-4 shrink-0">
+        <aside className="hidden lg:flex flex-col min-h-0 border-l border-black/[0.08] bg-[#EFF1F5] p-5">
+          <div className="flex items-center gap-1 p-1 bg-[#E6E9EE] rounded-lg border border-black/[0.06] mb-4 shrink-0">
             <button
               type="button"
               onClick={() => setRightTab('playlist')}
               className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                rightTab === 'playlist' ? 'bg-[#1B1F29] text-white' : 'text-slate-400 hover:text-white'
+                rightTab === 'playlist' ? 'bg-[#FFFFFF] text-[#262B35]' : 'text-[#58616F] hover:text-[#262B35]'
               }`}
             >
               <ListMusic className="w-3.5 h-3.5" />
@@ -1178,7 +1203,7 @@ export default function App() {
               type="button"
               onClick={() => setRightTab('lyrics')}
               className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                rightTab === 'lyrics' ? 'bg-[#1B1F29] text-white' : 'text-slate-400 hover:text-white'
+                rightTab === 'lyrics' ? 'bg-[#FFFFFF] text-[#262B35]' : 'text-[#58616F] hover:text-[#262B35]'
               }`}
             >
               <AlignLeft className="w-3.5 h-3.5" />
@@ -1186,6 +1211,7 @@ export default function App() {
             </button>
           </div>
 
+          <div className="playlist-notice">{playlistNotice}</div>
           <div className="flex-1 min-h-0">
             {rightTab === 'playlist' ? (
               <PlaylistSidebar
@@ -1224,16 +1250,16 @@ export default function App() {
       </div>
 
       {/* Bottom Transport Bar */}
-      <footer className="shrink-0 bg-[#0D0F14] border-t border-white/[0.08] px-4 sm:px-6 pt-2 pb-3">
+      <footer className="shrink-0 bg-[#EFF1F5] border-t border-black/[0.08] px-4 sm:px-6 pt-2 pb-3">
         {/* Progress Seekbar */}
         <div className="flex items-center gap-3 mb-2">
-          <span className="font-mono-tabular text-[11px] text-slate-400 w-10 text-right shrink-0">
+          <span className="font-mono-tabular text-[11px] text-[#58616F] w-10 text-right shrink-0">
             {formatTime(currentTime)}
           </span>
           <div className="relative flex-1 flex items-center h-4">
             <div className="absolute inset-x-0 h-[3px] rounded-full bg-white/[0.14]" />
             <div
-              className="absolute left-0 h-[3px] rounded-full bg-[#38BDF8]"
+              className="absolute left-0 h-[3px] rounded-full bg-[#D65C26]"
               style={{ width: `${progressPct}%` }}
             />
             <input
@@ -1247,7 +1273,7 @@ export default function App() {
               className="tron-slider relative z-10 w-full opacity-90"
             />
           </div>
-          <span className="font-mono-tabular text-[11px] text-slate-400 w-10 shrink-0">
+          <span className="font-mono-tabular text-[11px] text-[#58616F] w-10 shrink-0">
             {formatTime(duration)}
           </span>
         </div>
@@ -1257,7 +1283,7 @@ export default function App() {
           <div className="flex items-center gap-3 min-w-0">
             {currentTrack && (
               <>
-                <div className="w-10 h-10 rounded-md overflow-hidden bg-[#171A22] shrink-0 hidden sm:block">
+                <div className="w-10 h-10 rounded-md overflow-hidden bg-[#E5E9EE] shrink-0 hidden sm:block">
                   {currentTrack.coverUrl ? (
                     <img
                       src={currentTrack.coverUrl}
@@ -1273,8 +1299,8 @@ export default function App() {
                   ) : null}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-medium text-white truncate">{currentTrack.title}</div>
-                  <div className="text-xs text-slate-400 truncate">{currentTrack.artist}</div>
+                  <div className="text-sm font-medium text-[#262B35] truncate">{currentTrack.title}</div>
+                  <div className="text-xs text-[#58616F] truncate">{currentTrack.artist}</div>
                 </div>
               </>
             )}
@@ -1286,7 +1312,7 @@ export default function App() {
               type="button"
               onClick={() => setShuffle((s) => !s)}
               className={`hidden sm:inline-flex p-2 rounded-lg transition-colors cursor-pointer ${
-                shuffle ? 'text-[#38BDF8]' : 'text-slate-400 hover:text-white'
+                shuffle ? 'text-[#D65C26]' : 'text-[#58616F] hover:text-[#262B35]'
               }`}
               aria-label="Acak urutan"
               title="Acak"
@@ -1297,7 +1323,7 @@ export default function App() {
             <button
               type="button"
               onClick={handlePrev}
-              className="p-2 rounded-lg text-slate-200 hover:text-white transition-colors cursor-pointer"
+              className="p-2 rounded-lg text-[#353B46] hover:text-[#262B35] transition-colors cursor-pointer"
               aria-label="Sebelumnya"
             >
               <SkipBack className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -1306,7 +1332,7 @@ export default function App() {
             <button
               type="button"
               onClick={togglePlay}
-              className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white text-[#0A0B0E] hover:bg-[#38BDF8] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white text-[#22252C] hover:bg-[#D65C26] flex items-center justify-center transition-colors cursor-pointer shrink-0"
               aria-label={isPlaying ? 'Jeda' : 'Putar'}
             >
               {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
@@ -1315,7 +1341,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleNext}
-              className="p-2 rounded-lg text-slate-200 hover:text-white transition-colors cursor-pointer"
+              className="p-2 rounded-lg text-[#353B46] hover:text-[#262B35] transition-colors cursor-pointer"
               aria-label="Berikutnya"
             >
               <SkipForward className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -1327,7 +1353,7 @@ export default function App() {
                 setRepeat((r) => (r === 'all' ? 'one' : r === 'one' ? 'off' : 'all'))
               }
               className={`hidden sm:inline-flex p-2 rounded-lg transition-colors cursor-pointer ${
-                repeat !== 'off' ? 'text-[#38BDF8]' : 'text-slate-400 hover:text-white'
+                repeat !== 'off' ? 'text-[#D65C26]' : 'text-[#58616F] hover:text-[#262B35]'
               }`}
               aria-label="Mode ulang"
               title={repeat === 'one' ? 'Ulang 1 lagu' : repeat === 'all' ? 'Ulang semua' : 'Tanpa ulang'}
@@ -1342,10 +1368,10 @@ export default function App() {
               value={playbackRate}
               onChange={(e) => setPlaybackRate(parseFloat(e.target.value))}
               aria-label="Kecepatan putar"
-              className="bg-transparent text-xs font-mono-tabular text-slate-400 hover:text-white focus:outline-none cursor-pointer"
+              className="bg-transparent text-xs font-mono-tabular text-[#58616F] hover:text-[#262B35] focus:outline-none cursor-pointer"
             >
               {[0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => (
-                <option key={r} value={r} className="bg-[#111318] text-white">
+                <option key={r} value={r} className="bg-[#F2F4F7] text-[#262B35]">
                   {r}×
                 </option>
               ))}
@@ -1355,7 +1381,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsMuted((m) => !m)}
-                className="text-slate-400 hover:text-white transition-colors cursor-pointer"
+                className="text-[#58616F] hover:text-[#262B35] transition-colors cursor-pointer"
                 aria-label={isMuted ? 'Bunyikan' : 'Bisukan'}
               >
                 {isMuted || volume === 0 ? (
@@ -1375,6 +1401,7 @@ export default function App() {
                   if (isMuted) setIsMuted(false);
                 }}
                 aria-label="Volume"
+                style={{"--fill":`${(isMuted?0:volume)*100}%` } as React.CSSProperties}
                 className="tron-slider w-full"
               />
             </div>
@@ -1386,12 +1413,12 @@ export default function App() {
       {mobileDrawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="flex-1 bg-black/60" onClick={() => setMobileDrawerOpen(false)} />
-          <div className="w-[320px] max-w-[88vw] bg-[#0D0F14] border-l border-white/10 p-4 flex flex-col">
+          <div className="w-[320px] max-w-[88vw] bg-[#EFF1F5] border-l border-black/10 p-4 flex flex-col">
             <div className="flex justify-end mb-2">
               <button
                 type="button"
                 onClick={() => setMobileDrawerOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-white cursor-pointer"
+                className="p-1.5 text-[#58616F] hover:text-[#262B35] cursor-pointer"
                 aria-label="Tutup playlist"
               >
                 <X className="w-5 h-5" />
@@ -1426,12 +1453,12 @@ export default function App() {
 
       {/* Drag-and-Drop Overlay */}
       {isDraggingFiles && (
-        <div className="fixed inset-0 z-50 bg-[#0A0B0E]/85 backdrop-blur-sm border-2 border-dashed border-[#38BDF8] flex items-center justify-center pointer-events-none">
+        <div className="fixed inset-0 z-50 bg-[#E6E9EE]/95 backdrop-blur-sm border-2 border-dashed border-[#D65C26] flex items-center justify-center pointer-events-none">
           <div className="text-center space-y-2">
-            <p className="font-display text-2xl font-semibold text-white">
+            <p className="font-display text-2xl font-semibold text-[#262B35]">
               Lepaskan file media di sini
             </p>
-            <p className="text-sm text-slate-300">
+            <p className="text-sm text-[#535B69]">
               Mendukung audio (MP3, WAV, FLAC, M4A, OGG), video (MP4, WebM, MKV, MOV), dan lirik (.lrc, .srt, .vtt)
             </p>
           </div>
@@ -1445,13 +1472,14 @@ export default function App() {
         onAdd={handleAddUrl}
       />
 
+      </div>
       {/* Lightweight Toast */}
-      {toast && (
+      {toast && !mini && (
         <div
           className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg text-xs font-medium shadow-xl border backdrop-blur-md transition-opacity ${
             toast.tone === 'error'
               ? 'bg-rose-950/90 border-rose-500/40 text-rose-100'
-              : 'bg-[#171A22]/95 border-white/15 text-slate-100'
+              : 'bg-[#E5E9EE]/95 border-black/15 text-[#353B46]'
           }`}
         >
           {toast.text}

@@ -79,7 +79,7 @@ export function VisualizerCanvas({
 
     let rafId = 0;
     let lastDraw = 0;
-    const frameInterval = 1000 / Math.max(15, targetFpsCap);
+    const frameInterval = 1000 / Math.max(15, Math.min(60,targetFpsCap));
 
     const draw = (now: number) => {
       rafId = requestAnimationFrame(draw);
@@ -110,12 +110,12 @@ export function VisualizerCanvas({
           return count > 0 ? sum / count / 255 : 0;
         }
         const norm = idx / Math.max(1, total - 1);
-        const gentle = 0.09 + 0.055 * Math.sin(norm * Math.PI * 3 + phase) + 0.03 * Math.cos(norm * 11 - phase * 1.3);
-        return Math.max(0.03, gentle * (isPlaying ? 1.15 : 0.65));
+        const gentle = 0.20 + 0.13 * Math.sin(norm * Math.PI * 5 + phase) + 0.09 * Math.cos(norm * 17 - phase * 1.3);
+        return Math.max(0.03, gentle * (isPlaying ? 1.15 : 0.85));
       };
 
       // Subtle horizontal baseline grid
-      ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+      ctx.strokeStyle = 'rgba(95,88,78,0.05)';
       ctx.lineWidth = 1;
       for (let g = 1; g < 4; g++) {
         const y = (height / 4) * g;
@@ -135,9 +135,9 @@ export function VisualizerCanvas({
         }
 
         const grad = ctx.createLinearGradient(0, height, 0, 0);
-        grad.addColorStop(0, 'rgba(56, 189, 248, 0.25)');
-        grad.addColorStop(0.55, 'rgba(56, 189, 248, 0.78)');
-        grad.addColorStop(1, 'rgba(226, 232, 240, 0.96)');
+        grad.addColorStop(0, 'rgba(222, 109, 54, 0.25)');
+        grad.addColorStop(0.55, 'rgba(222, 109, 54, 0.78)');
+        grad.addColorStop(1, 'rgba(255, 174, 113, 0.96)');
 
         for (let i = 0; i < barCount; i++) {
           const val = sampleBin(i, barCount);
@@ -152,13 +152,13 @@ export function VisualizerCanvas({
             peaksRef.current[i] = Math.max(0, peaksRef.current[i] - 1.35);
           }
 
-          ctx.fillStyle = mode === 'spectrum-eq' ? 'rgba(56, 189, 248, 0.34)' : grad;
+          ctx.fillStyle = mode === 'spectrum-eq' ? 'rgba(222, 109, 54, 0.34)' : grad;
           ctx.beginPath();
           ctx.roundRect(x, y, barW, barH, [2, 2, 0, 0]);
           ctx.fill();
 
           if (mode === 'bars') {
-            ctx.fillStyle = 'rgba(241, 245, 249, 0.72)';
+            ctx.fillStyle = 'rgba(157, 82, 48, 0.72)';
             ctx.fillRect(x, Math.max(2, height - peaksRef.current[i] - 3), barW, 1.5);
           }
         }
@@ -181,12 +181,12 @@ export function VisualizerCanvas({
             const cx = (pts[i].x + pts[i + 1].x) * 0.5;
             ctx.bezierCurveTo(cx, pts[i].y, cx, pts[i + 1].y, pts[i + 1].x, pts[i + 1].y);
           }
-          ctx.strokeStyle = active ? '#38bdf8' : 'rgba(148, 163, 184, 0.6)';
+          ctx.strokeStyle = active ? '#dc6d36' : 'rgba(148, 163, 184, 0.6)';
           ctx.lineWidth = 2.25;
           ctx.stroke();
 
           for (const p of pts) {
-            ctx.fillStyle = active ? '#f8fafc' : '#64748b';
+            ctx.fillStyle = active ? '#a84822' : '#64748b';
             ctx.beginPath();
             ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
             ctx.fill();
@@ -196,7 +196,7 @@ export function VisualizerCanvas({
       } else if (mode === 'wave') {
         const midY = height / 2;
         ctx.beginPath();
-        ctx.strokeStyle = '#38bdf8';
+        ctx.strokeStyle = '#dc6d36';
         ctx.lineWidth = 2;
 
         if (hasLiveSignal && time) {
@@ -224,7 +224,7 @@ export function VisualizerCanvas({
 
         // Subtle secondary harmonic line
         ctx.beginPath();
-        ctx.strokeStyle = 'rgba(241, 245, 249, 0.25)';
+        ctx.strokeStyle = 'rgba(157, 82, 48, 0.25)';
         ctx.lineWidth = 1.2;
         const samples = 80;
         for (let i = 0; i <= samples; i++) {
@@ -243,7 +243,7 @@ export function VisualizerCanvas({
         const maxExtra = Math.min(width, height) * 0.2;
         const spokes = 64;
 
-        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.strokeStyle = 'rgba(95,88,78,0.08)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
@@ -255,7 +255,7 @@ export function VisualizerCanvas({
           const r1 = baseR + 3;
           const r2 = r1 + Math.max(3, val * maxExtra);
 
-          ctx.strokeStyle = val > 0.55 ? '#f8fafc' : 'rgba(56, 189, 248, 0.8)';
+          ctx.strokeStyle = val > 0.55 ? '#a84822' : 'rgba(222, 109, 54, 0.8)';
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(cx + Math.cos(angle) * r1, cy + Math.sin(angle) * r1);
@@ -277,14 +277,14 @@ export function VisualizerCanvas({
           const px = cx + Math.cos(p.angle) * dist * (width / Math.max(height, 1) > 1.8 ? 1.45 : 1.05);
           const py = cy + Math.sin(p.angle) * dist * 0.85;
 
-          ctx.fillStyle = energy > 0.52 ? `rgba(248, 250, 252, ${Math.min(0.95, p.alpha + 0.35)})` : `rgba(56, 189, 248, ${Math.min(0.85, p.alpha + energy * 0.4)})`;
+          ctx.fillStyle = energy > 0.52 ? `rgba(244, 161, 99, ${Math.min(0.95, p.alpha + 0.35)})` : `rgba(222, 109, 54, ${Math.min(0.85, p.alpha + energy * 0.4)})`;
           ctx.beginPath();
           ctx.arc(px, py, p.size + energy * 2.2, 0, Math.PI * 2);
           ctx.fill();
         }
 
         // Subtle bass ring
-        ctx.strokeStyle = `rgba(56, 189, 248, ${0.14 + bass * 0.35})`;
+        ctx.strokeStyle = `rgba(222, 109, 54, ${0.14 + bass * 0.35})`;
         ctx.lineWidth = 1.25;
         ctx.beginPath();
         ctx.arc(cx, cy, maxDim * (0.28 + bass * 0.16), 0, Math.PI * 2);

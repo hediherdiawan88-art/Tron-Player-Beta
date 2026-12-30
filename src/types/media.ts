@@ -28,6 +28,7 @@ export interface MediaTrack {
   isDemo?: boolean;
   demoSynthId?: 'midnight' | 'horizon' | 'velvet' | 'cinema_shader';
   isLocalFile?: boolean;
+  savedLocal?: boolean;
   isStreamUrl?: boolean;
 }
 
