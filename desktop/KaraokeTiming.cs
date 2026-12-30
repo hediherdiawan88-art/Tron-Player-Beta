@@ -29,8 +29,12 @@ internal static class KaraokeTiming
             double a=SubtitleTiming.ParseTime(pair[0]),b=SubtitleTiming.ParseTime(pair[1]);
             if(a<0||b<=a||a>=w.Length||b>w.Length+1)continue;
             a+=w.Offset;b=Math.Min(w.Offset+w.Length,b+w.Offset);
-            // Use cue START for ownership; partial repair never writes before requested timestamp.
-            if(a<w.Start||a>=w.End)continue;
+            // Midpoint ownership handles Whisper's occasional timestamp at the start of the
+            // leading overlap. Clip to the core so partial repair never overwrites earlier lines.
+            double midpoint=(a+b)/2;
+            if(midpoint<w.Start||midpoint>=w.End)continue;
+            a=Math.Max(a,w.Start);b=Math.Min(b,w.End);
+            if(b<=a)continue;
             string text=string.Join(" ",lines.Skip(k+1).Select(x=>x.Trim())).Trim();
             if(!ValidText(text))continue;
             result.Add(new($"k{result.Count}",a,b,text));

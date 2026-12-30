@@ -5,6 +5,8 @@ Check(windows.Count==3&&windows[0].Offset==1809&&windows[0].Start==1811&&windows
 var sample="1\n00:00:00,100 --> 00:00:01,100\nOld window\n\n2\n00:00:02,000 --> 00:00:05,000\nNew line\n\n3\n00:01:03,000 --> 00:01:04,000\nNext window\n";
 var cues=KaraokeTiming.ParseSrt(sample,windows[0]);
 Check(cues.Count==1&&cues[0].start==1811&&KaraokeTiming.Lrc(cues)=="[30:11.00] New line","global time and no overwrite");
+var padded=KaraokeTiming.ParseSrt("1\n00:00:00,000 --> 00:00:07,000\nSpeech preceded by silence",windows[0]);
+Check(padded.Count==1&&padded[0].start==1811,"leading padding clipped to repair boundary");
 var repeated=Enumerable.Range(0,7).Select(i=>new SubtitleCue("i"+i,1811+i*5,1814+i*5,"Repeated test phrase")).ToList();
 repeated.Add(new("after",1851,1853,"Correct continuation"));
 Check(KaraokeTiming.SuspiciousRuns(repeated).Count==1,"loop detection");
