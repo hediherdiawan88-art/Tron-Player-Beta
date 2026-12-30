@@ -25,6 +25,7 @@ import { Splash, OrbitDisc, MiniPlayer, MiniButton, TrayButton } from './compone
 import { storeFile, removeFile, removeAllFiles, savePlaylist, restorePlaylist } from './engine/playlistStore';
 import { KaraokeCaption } from './components/KaraokeCaption';
 import { desktopHost, transcribe, hostCommand } from './engine/nativeBridge';
+import { AUDIO_EXT, VIDEO_EXT, CODEC_ACCEPT, requiresCodec, prepareCodec, deleteCodec, clearCodec } from './engine/codec';
 import { VisualizerCanvas } from './components/VisualizerCanvas';
 import { audioEngine } from './engine/audioEngine';
 import { DESKTOP,localEnhance,localFormatLyrics } from './engine/localEnhance';
@@ -67,8 +68,6 @@ function loadJson<T>(key: string, fallback: T): T {
   }
 }
 
-const AUDIO_EXT = /\.(mp3|wav|flac|ogg|oga|m4a|aac|opus|wma|aiff)$/i;
-const VIDEO_EXT = /\.(mp4|webm|mkv|mov|m4v|ogv|avi)$/i;
 const LYRIC_EXT = /\.(lrc|srt|vtt|txt)$/i;
 
 const VISUALIZER_MODES: { id: VisualizerMode; label: string }[] = [
@@ -93,6 +92,8 @@ export default function App() {
   const [captionOn,setCaptionOn]=useState(()=>loadJson("tron_caption_on_v1",true));
   const [captionLead,setCaptionLead]=useState(()=>Math.max(0,Math.min(5,loadJson("tron_caption_lead_v1",2))));
   const [captionStage,setCaptionStage]=useState("");
+  const [codecStage,setCodecStage]=useState("");
+  const importJob=useRef<AbortController|null>(null);
   const [playlistReady,setPlaylistReady]=useState(false);
   const persistSafe=useRef(true);
   const [playlistNotice,setPlaylistNotice]=useState('Memuat pustaka…');
@@ -432,16 +433,20 @@ export default function App() {
 
   // Import local files (audio, video, lyrics)
   const importFiles = useCallback(
-    (fileList: FileList | File[]) => {
+    async (fileList: FileList | File[]) => {
       if(!playlistReady){showToast('Tunggu pustaka selesai dibuka.');return;}
       const files = Array.from(fileList);
       if (files.length === 0) return;
-
+      if(importJob.current){showToast('Tunggu media sebelumnya selesai disiapkan.');return;}
+      const job=new AbortController();importJob.current=job;
+      let failures=0;
       const addedTracks: MediaTrack[] = [];
       const pendingFiles: Array<[string,File]>=[];
       let attachedLyrics = 0;
 
+      try{
       for (const file of files) {
+        if(job.signal.aborted)break;
         const name = file.name;
         if (LYRIC_EXT.test(name)) { attachedLyrics++; continue; }
 
@@ -451,23 +456,38 @@ export default function App() {
 
         const cleanTitle = name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
         const ext = name.split('.').pop()?.toUpperCase() || (isVideo ? 'VIDEO' : 'AUDIO');
-        const url = URL.createObjectURL(file);
-        localUrls.current.add(url);
+        let result:Awaited<ReturnType<typeof prepareCodec>>|undefined;
+        const kind:MediaKind=isVideo?'video':'audio';
+        if(DESKTOP&&desktopHost()){
+          setCodecStage('Memeriksa '+name+'…');
+          if(await requiresCodec(file,kind,job.signal)&&!job.signal.aborted){
+            try{result=await prepareCodec(file,setCodecStage,job.signal);}
+            catch(err){if(!job.signal.aborted){failures++;showToast(err instanceof Error?err.message:'Codec gagal menyiapkan media.', 'error');}continue;}
+          }
+        }
+        if(job.signal.aborted){if(result)deleteCodec(result.name);break;}
+        const url = result?.src||URL.createObjectURL(file);
+        if(!result)localUrls.current.add(url);
 
         addedTracks.push({
           id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           title: cleanTitle,
-          artist: isVideo ? 'Video Lokal' : 'Audio Lokal',
-          album: 'Pustaka Perangkat',
-          duration: 0,
-          kind: isVideo ? 'video' : 'audio',
-          format: ext,
+          artist: (result?.kind||kind)==='video' ? 'Video Lokal' : 'Audio Lokal',
+          album: result?'Codec Engine · '+result.mode:'Pustaka Perangkat',
+          duration: result?.duration||0,
+          kind: result?.kind||kind,
+          format: result?ext+' · '+result.mode:ext,
           src: url,
-          isLocalFile: true,
+          isLocalFile: !result,
+          ...(result?{codecCache:result.name,codecMode:result.mode}:{}),
         });
-        pendingFiles.push([addedTracks[addedTracks.length-1].id,file]);
+        if(!result)pendingFiles.push([addedTracks[addedTracks.length-1].id,file]);
       }
 
+      if(job.signal.aborted){
+        for(const track of addedTracks){if(track.codecCache)deleteCodec(track.codecCache);else{URL.revokeObjectURL(track.src);localUrls.current.delete(track.src);}}
+        showToast('Impor media dibatalkan.');return;
+      }
       for(const file of files.filter(f=>LYRIC_EXT.test(f.name))){
         const base=file.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').toLowerCase();
         const target=addedTracks.find(t=>t.title.toLowerCase()===base)?.id??addedTracks[0]?.id??currentTrackId;
@@ -480,10 +500,11 @@ export default function App() {
         setCurrentTrackId(addedTracks[0].id);
         setIsPlaying(true);
         setActiveTab('player');
-        showToast(`${addedTracks.length} file media ditambahkan ke playlist.`);
-      } else if (attachedLyrics === 0) {
+        showToast(`${addedTracks.length} file media ditambahkan${failures?`; ${failures} gagal`: ''}.`);
+      } else if (attachedLyrics === 0&&!failures) {
         showToast('Format file belum dikenali. Pilih audio, video, atau lirik (.lrc/.srt/.vtt).', 'error');
       }
+      }finally{importJob.current=null;setCodecStage('');}
     },
     [currentTrackId, showToast,playlistReady]
   );
@@ -765,10 +786,11 @@ export default function App() {
     }
   };
 
-  const clearAll=()=>{if(!window.confirm('Hapus playlist dan salinan media tersimpan? File asli tetap aman.'))return;persistSafe.current=true;void removeAllFiles().catch(()=>showToast('Gagal membersihkan salinan tersimpan.','error'));getActiveMediaEl()?.pause();for(const el of [audioRef.current,videoRef.current])if(el){el.removeAttribute('src');el.load();}for(const url of localUrls.current) URL.revokeObjectURL(url);localUrls.current.clear();setTracks([]);setCurrentTrackId('');setIsPlaying(false);};
+  const clearAll=()=>{if(!window.confirm('Hapus playlist dan salinan media tersimpan? File asli tetap aman.'))return;persistSafe.current=true;importJob.current?.abort();clearCodec();void removeAllFiles().catch(()=>showToast('Gagal membersihkan salinan tersimpan.','error'));getActiveMediaEl()?.pause();for(const el of [audioRef.current,videoRef.current])if(el){el.removeAttribute('src');el.load();}for(const url of localUrls.current) URL.revokeObjectURL(url);localUrls.current.clear();setTracks([]);setCurrentTrackId('');setIsPlaying(false);};
   useEffect(()=>()=>{for(const url of localUrls.current) URL.revokeObjectURL(url);},[]);
   const handleRemoveTrack = (id: string) => {
     const removed=tracks.find(t=>t.id===id);
+    if(removed?.codecCache)deleteCodec(removed.codecCache);
     if(removed?.isLocalFile){void removeFile(id).catch(()=>showToast('Gagal menghapus salinan tersimpan.','error'));URL.revokeObjectURL(removed.src);localUrls.current.delete(removed.src);}
     if(id===currentTrackId)getActiveMediaEl()?.pause();
     setTracks((prev) => {
@@ -830,7 +852,7 @@ export default function App() {
         ref={fileInputRef}
         type="file"
         multiple
-        accept="audio/*,video/*,.mkv,.flac,.opus,.lrc,.srt,.vtt"
+        accept={CODEC_ACCEPT}
         onChange={(e) => {
           if (e.target.files?.length) importFiles(e.target.files);
           e.target.value = '';
@@ -845,7 +867,7 @@ export default function App() {
         onTimeUpdate={!usesVideoElement ? handleTimeUpdate : undefined}
         onLoadedMetadata={!usesVideoElement ? handleLoadedMetadata : undefined}
         onEnded={!usesVideoElement ? handleEnded : undefined}
-        onError={()=>{if(!usesVideoElement){setIsPlaying(false);showToast('Media tidak dapat didekode. Periksa format/codec atau URL.', 'error');}}}
+        onError={()=>{if(!usesVideoElement){setIsPlaying(false);showToast(currentTrack?.codecCache?'Cache codec tidak tersedia atau tidak dapat diputar. Impor ulang file asli.':'Media tidak dapat didekode. Periksa format/codec atau URL.', 'error');}}}
         onPlay={() => !usesVideoElement && setIsPlaying(true)}
         onPause={() => !usesVideoElement && setIsPlaying(false)}
       />
@@ -859,9 +881,13 @@ export default function App() {
         onEnded={handleEnded}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
-        onError={()=>{setIsPlaying(false);showToast('Video tidak dapat didekode. Periksa codec atau URL.', 'error');}}
+        onError={()=>{setIsPlaying(false);showToast(currentTrack?.codecCache?'Cache codec tidak tersedia atau tidak dapat diputar. Impor ulang file asli.':'Video tidak dapat didekode. Periksa codec atau URL.', 'error');}}
       />
 
+      {codecStage&&!mini&&<div role="status" className="fixed z-[90] bottom-20 left-1/2 -translate-x-1/2 max-w-[90vw] w-max rounded-2xl shadow-xl bg-white/95 text-[#3c3430] border border-orange-200 px-4 py-3 flex items-center gap-4 text-xs">
+        <span className="w-2 h-2 shrink-0 rounded-full bg-orange-500 animate-pulse"/><span className="max-w-[60vw] truncate">{codecStage}</span>
+        <button type="button" className="text-orange-700 font-bold" onClick={()=>importJob.current?.abort()}>Batalkan</button>
+      </div>}
       {splash&&!mini&&<Splash onDone={dismissSplash}/>}
       {mini&&!inTray&&<MiniPlayer track={currentTrack} playing={isPlaying} onToggle={togglePlay} onPrev={handlePrev} onNext={handleNext} mode={visualizerMode} onCycle={cycleVisualizer}/>}
       <div className="pearl-dashboard contents">

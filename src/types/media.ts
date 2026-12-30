@@ -31,6 +31,8 @@ export interface MediaTrack {
   isLocalFile?: boolean;
   savedLocal?: boolean;
   isStreamUrl?: boolean;
+  codecCache?: string;
+  codecMode?: string;
 }
 
 export interface EqPreset {

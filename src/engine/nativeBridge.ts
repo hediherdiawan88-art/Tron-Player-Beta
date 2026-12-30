@@ -1,4 +1,4 @@
-type Host = { postMessage:(value:unknown)=>void;addEventListener:(type:string,cb:(e:MessageEvent)=>void)=>void;removeEventListener:(type:string,cb:(e:MessageEvent)=>void)=>void };
+type Host = { postMessage:(value:unknown)=>void;postMessageWithAdditionalObjects?:(value:unknown,objects:unknown[])=>void;addEventListener:(type:string,cb:(e:MessageEvent)=>void)=>void;removeEventListener:(type:string,cb:(e:MessageEvent)=>void)=>void };
 export function desktopHost():Host|undefined{return (window as unknown as {chrome?:{webview?:Host}}).chrome?.webview;}
 export function hostCommand(command:'restore'|'mini'|'tray'|'close'|'lyrics-cancel'){desktopHost()?.postMessage({command});}
 export function transcribe(mode:'offline'|'online',trackTitle:string,onProgress:(stage:string)=>void):Promise<string>{

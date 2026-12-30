@@ -9,3 +9,6 @@ coverage/
 desktop/bin/
 desktop/obj/
 desktop/publish/
+
+tests/codec-native/bin/
+tests/codec-native/obj/
