@@ -285,7 +285,12 @@ internal sealed class PlayerWindow:Form
                         captionJob=job;job.CancelAfter(TimeSpan.FromHours(2.75));
                         string title=root.TryGetProperty("trackTitle",out var titleValue)&&titleValue.ValueKind==JsonValueKind.String?(titleValue.GetString()??"media aktif"):"media aktif";
                         void Progress(string stage)=>Send(new{requestId=id,type="lyrics-progress",stage});
-                        try{var lrc=command.GetString()=="lyrics-online"?await LyricsService.Online(this,title,Progress,job.Token):await LyricsService.Offline(this,title,Progress,job.Token);Send(new{requestId=id,lrc});}
+                        try{
+                            double start=root.TryGetProperty("startSeconds",out var sv)&&sv.ValueKind==JsonValueKind.Number?sv.GetDouble():0;
+                            if(!double.IsFinite(start)||start<0||start>=10800)throw new ArgumentException("Posisi karaoke tidak valid.");
+                            var result=command.GetString()=="lyrics-online"?await LyricsService.Online(this,title,start,Progress,job.Token):await LyricsService.Offline(this,title,start,Progress,job.Token);
+                            Send(new{requestId=id,lrc=result.Lrc,removed=result.Removed});
+                        }
                         catch(OperationCanceledException){Send(new{requestId=id,error="Transkripsi dibatalkan."});}
                         catch(Exception ex){Send(new{requestId=id,error=ex.Message});}
                         finally{lyricsBusy=false;captionJob=null;}

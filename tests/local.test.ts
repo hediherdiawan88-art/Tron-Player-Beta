@@ -56,3 +56,11 @@ assert.equal(subtitleStamp(3661.234),'01:01:01,234');
 assert.match(exportSubtitle([{...speechCues[0],translation:'Uji'}],'srt',true),/00:00:01,000 --> 00:00:03,000\nTes dialog\nUji/);
 assert.ok(exportSubtitle(speechCues,'vtt',false).startsWith('WEBVTT\n\n'));
 console.log('SMART_SUBTITLE_SCHEDULING_EXPORT_OK');
+
+import {canRepairLrc,repairLrcTail} from '../src/engine/repairLyrics';
+const oldLong='[ti:Uji]\r\n[00:01.00]<00:01.00>Baik <00:02.00>sekali\r\n[30:10.50]Sebelum\r\n[30:11.00]Kalimat macet\r\n[30:17.00]Kalimat macet\r\n[31:00.00]Kalimat macet';
+assert.equal(repairLrcTail(oldLong,'[30:11.00]Ucapan baru\n[30:22.00]Berikutnya',1811),'[ti:Uji]\r\n[00:01.00]<00:01.00>Baik <00:02.00>sekali\r\n[30:10.50]Sebelum\r\n[30:11.00]Ucapan baru\r\n[30:22.00]Berikutnya');
+assert.equal(repairLrcTail('[29:00.00][31:00.00]Refren','[30:11.00]Baru',1811),'[29:00.00]Refren\n[30:11.00]Baru');
+assert.throws(()=>repairLrcTail(oldLong,'',1811));
+assert.equal(canRepairLrc('1\n00:00:01,000 --> 00:00:02,000\nTes'),false);
+console.log('KARAOKE_TAIL_REPAIR_OK');

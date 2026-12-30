@@ -28,6 +28,7 @@ import { SmartSubtitleCaption, SmartSubtitlePanel } from './components/SmartSubt
 import { DEFAULT_SUBTITLE, registerSubtitleSource, removeSubtitleSource, clearSubtitleSources, type SubtitleSettings } from './engine/smartSubtitle';
 import { useSmartSubtitle } from './engine/useSmartSubtitle';
 import { desktopHost, transcribe, hostCommand } from './engine/nativeBridge';
+import {repairLrcTail} from './engine/repairLyrics';
 import { AUDIO_EXT, VIDEO_EXT, CODEC_ACCEPT, requiresCodec, prepareCodec, deleteCodec, clearCodec } from './engine/codec';
 import { VisualizerCanvas } from './components/VisualizerCanvas';
 import { audioEngine } from './engine/audioEngine';
@@ -674,18 +675,19 @@ export default function App() {
 
   // AI Lyrics handler
   const handleAiLyricsAction = useCallback(
-    async (mode: 'translate' | 'generate_sync' | 'format_lrc' | 'transcribe_online' | 'transcribe_offline', targetLanguage: string) => {
+    async (mode: 'translate' | 'generate_sync' | 'format_lrc' | 'transcribe_online' | 'transcribe_offline', targetLanguage: string, startSeconds=0) => {
       if (!currentTrack || isAiBusy) return;
       setIsAiBusy(true);
       try {
         if(DESKTOP){
           if(mode==='transcribe_online'||mode==='transcribe_offline'||mode==='generate_sync'){
             setCaptionStage('Menyiapkan caption…');
-            const lrc=await transcribe(mode==='transcribe_online'?'online':'offline',currentTrack.title,setCaptionStage);
-            if(!lrc.trim())throw Error('Tidak ada teks vokal yang terdeteksi.');
+            const result=await transcribe(mode==='transcribe_online'?'online':'offline',currentTrack.title,setCaptionStage,startSeconds);
+            if(!result.lrc.trim())throw Error('Tidak ada teks vokal yang terdeteksi.');
+            const lrc=startSeconds>0?repairLrcTail(currentTrack.lrcText||'',result.lrc,startSeconds):result.lrc;
             setTracks(prev=>prev.map(t=>t.id===currentTrack.id?{...t,lrcText:lrc}:t));
             setCaptionOn(true);
-            showToast('Caption tersimpan. Periksa ketepatan teks dan waktu di tab Lirik.');return;
+            showToast(result.removed>0?'Caption tersimpan. '+result.removed+' baris berulang mencurigakan disaring; periksa bagian tersebut.':startSeconds>0?'Bagian lirik diperbaiki; lirik sebelumnya tetap utuh.':'Caption tersimpan. Periksa ketepatan teks dan waktu di tab Lirik.');return;
           }
           if(mode!=='format_lrc') throw Error('Terjemahan offline belum tersedia. Gunakan teks dari file lirik.');
           const lrc=localFormatLyrics(currentTrack.lrcText||'',duration||currentTrack.duration);

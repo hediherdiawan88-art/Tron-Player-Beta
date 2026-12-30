@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Languages, Minus, Plus, Sparkles, Upload, Download } from 'lucide-react';
 import { findActiveLyricIndex, formatTime, parseLyrics } from '../engine/lyricsParser';
 import { replaceLyricText } from '../engine/lyricEdit';
+import {canRepairLrc} from '../engine/repairLyrics';
 import { DESKTOP } from '../engine/localEnhance';
 import type { MediaTrack } from '../types/media';
 
@@ -13,7 +14,7 @@ interface LyricsPanelProps {
   onSeek: (time: number) => void;
   onOffsetChange: (nextOffset: number) => void;
   onSaveLyrics: (lrcText: string) => void;
-  onAiLyricsAction: (mode: 'translate' | 'generate_sync' | 'format_lrc' | 'transcribe_online' | 'transcribe_offline', targetLang: string) => Promise<void>;
+  onAiLyricsAction: (mode: 'translate' | 'generate_sync' | 'format_lrc' | 'transcribe_online' | 'transcribe_offline', targetLang: string, startSeconds?:number) => Promise<void>;
   isAiBusy: boolean;
 }
 
@@ -226,6 +227,7 @@ export function LyricsPanel({
           />
           <button
             type="button"
+            disabled={isAiBusy}
             onClick={() => fileInputRef.current?.click()}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-[#E5E9EE] border border-black/10 text-[#353B46] hover:border-black/25 cursor-pointer whitespace-nowrap"
           >
@@ -295,7 +297,8 @@ export function LyricsPanel({
       {DESKTOP&&<div className="flex flex-wrap items-center gap-2 text-xs">
         <button className="pearl-pill" disabled={isAiBusy} onClick={()=>onAiLyricsAction('transcribe_online',targetLang)}>Transkripsi Online · Gemini</button>
         <button className="pearl-pill" disabled={!track.lrcText} onClick={()=>{const url=URL.createObjectURL(new Blob([track.lrcText||''],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=(track.title.replace(/[<>:"/\|?*]/g,'_')||'lyrics')+'.lrc';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}><Download size={14}/> Ekspor LRC</button>
-        <span>Offline: Whisper lokal (pilih audio aktif), impor/edit/sinkronkan teks. Online: file pilihan Anda, API key dan izin upload. Hasil berupa draf.</span>
+        {canRepairLrc(track.lrcText||'')&&currentTime-offsetSec>0&&<button className="pearl-pill" disabled={isAiBusy||editing} title="Perbaiki lirik mulai posisi saat ini hingga akhir; bagian sebelumnya tidak berubah" onClick={()=>{const at=Math.floor(Math.max(0,currentTime-offsetSec)*100)/100;void onAiLyricsAction('transcribe_offline',targetLang,at);}}>Perbaiki dari {formatTime(currentTime-offsetSec)}</button>}
+        <span>Offline: Whisper lokal, potongan independen. Online: file pilihan Anda, API key dan izin upload. Repetisi mencurigakan disaring; hasil tetap draf.</span>
       </div>}
       <div className="lyric-edit-hint" role="status">{notice||'Dobel klik baris untuk koreksi langsung. Timestamp baris tidak berubah.'}</div>
       {editing ? (

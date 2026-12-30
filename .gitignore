@@ -14,3 +14,6 @@ tests/codec-native/bin/
 tests/codec-native/obj/
 tests/subtitle-native/bin/
 tests/subtitle-native/obj/
+
+tests/karaoke-native/bin/
+tests/karaoke-native/obj/
