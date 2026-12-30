@@ -1,0 +1,308 @@
+import { useEffect, useRef } from 'react';
+import { audioEngine } from '../engine/audioEngine';
+import { EQ_FREQUENCIES, type VisualizerMode } from '../types/media';
+
+interface VisualizerCanvasProps {
+  mode: VisualizerMode;
+  isPlaying: boolean;
+  eqBands: number[];
+  eqEnabled: boolean;
+  targetFpsCap?: number;
+  className?: string;
+}
+
+interface Particle {
+  angle: number;
+  radius: number;
+  speed: number;
+  size: number;
+  alpha: number;
+  band: number;
+}
+
+export function VisualizerCanvas({
+  mode,
+  isPlaying,
+  eqBands,
+  eqEnabled,
+  targetFpsCap = 60,
+  className = '',
+}: VisualizerCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const peaksRef = useRef<number[]>([]);
+  const particlesRef = useRef<Particle[]>([]);
+  const eqBandsRef = useRef<number[]>(eqBands);
+  const eqEnabledRef = useRef<boolean>(eqEnabled);
+
+  useEffect(() => {
+    eqBandsRef.current = eqBands;
+    eqEnabledRef.current = eqEnabled;
+  }, [eqBands, eqEnabled]);
+
+  useEffect(() => {
+    if (particlesRef.current.length === 0) {
+      particlesRef.current = Array.from({ length: 72 }, (_, i) => ({
+        angle: (Math.PI * 2 * i) / 72 + (i % 3) * 0.14,
+        radius: 0.22 + ((i * 37) % 100) / 170,
+        speed: 0.002 + ((i * 19) % 100) * 0.000045,
+        size: 1.2 + (i % 4) * 0.65,
+        alpha: 0.25 + (i % 5) * 0.12,
+        band: i % 40,
+      }));
+    }
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let width = canvas.clientWidth || 640;
+    let height = canvas.clientHeight || 200;
+
+    const updateSize = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = canvas.clientWidth || 640;
+      height = canvas.clientHeight || 200;
+      canvas.width = Math.max(1, Math.floor(width * dpr));
+      canvas.height = Math.max(1, Math.floor(height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(canvas);
+
+    let rafId = 0;
+    let lastDraw = 0;
+    const frameInterval = 1000 / Math.max(15, targetFpsCap);
+
+    const draw = (now: number) => {
+      rafId = requestAnimationFrame(draw);
+      if (now - lastDraw < frameInterval && !reducedMotion) return;
+      lastDraw = now;
+
+      ctx.clearRect(0, 0, width, height);
+
+      const freq = audioEngine.getFrequencyData();
+      const time = audioEngine.getTimeDomainData();
+
+      // Provide subtle living idle curve when paused
+      const hasLiveSignal = Boolean(isPlaying && freq && freq.some((v) => v > 2));
+      const phase = reducedMotion ? 0 : now * 0.0014;
+
+      const sampleBin = (idx: number, total: number): number => {
+        if (hasLiveSignal && freq) {
+          // Logarithmic distribution across musical range
+          const norm = idx / Math.max(1, total - 1);
+          const logIdx = Math.floor(Math.pow(norm, 1.85) * Math.min(freq.length - 1, 640));
+          const span = Math.max(1, Math.floor(1 + norm * 8));
+          let sum = 0;
+          let count = 0;
+          for (let k = logIdx; k < Math.min(freq.length, logIdx + span); k++) {
+            sum += freq[k];
+            count++;
+          }
+          return count > 0 ? sum / count / 255 : 0;
+        }
+        const norm = idx / Math.max(1, total - 1);
+        const gentle = 0.09 + 0.055 * Math.sin(norm * Math.PI * 3 + phase) + 0.03 * Math.cos(norm * 11 - phase * 1.3);
+        return Math.max(0.03, gentle * (isPlaying ? 1.15 : 0.65));
+      };
+
+      // Subtle horizontal baseline grid
+      ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+      ctx.lineWidth = 1;
+      for (let g = 1; g < 4; g++) {
+        const y = (height / 4) * g;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+      }
+
+      if (mode === 'bars' || mode === 'spectrum-eq') {
+        const barCount = Math.min(64, Math.max(28, Math.floor(width / 11)));
+        const gap = Math.max(2, Math.min(4, width / (barCount * 4.5)));
+        const barW = (width - gap * (barCount - 1)) / barCount;
+
+        if (peaksRef.current.length !== barCount) {
+          peaksRef.current = new Array(barCount).fill(0);
+        }
+
+        const grad = ctx.createLinearGradient(0, height, 0, 0);
+        grad.addColorStop(0, 'rgba(56, 189, 248, 0.25)');
+        grad.addColorStop(0.55, 'rgba(56, 189, 248, 0.78)');
+        grad.addColorStop(1, 'rgba(226, 232, 240, 0.96)');
+
+        for (let i = 0; i < barCount; i++) {
+          const val = sampleBin(i, barCount);
+          const barH = Math.max(2, val * (height - 14));
+          const x = i * (barW + gap);
+          const y = height - barH;
+
+          // Peak hold decay
+          if (barH >= peaksRef.current[i]) {
+            peaksRef.current[i] = barH;
+          } else {
+            peaksRef.current[i] = Math.max(0, peaksRef.current[i] - 1.35);
+          }
+
+          ctx.fillStyle = mode === 'spectrum-eq' ? 'rgba(56, 189, 248, 0.34)' : grad;
+          ctx.beginPath();
+          ctx.roundRect(x, y, barW, barH, [2, 2, 0, 0]);
+          ctx.fill();
+
+          if (mode === 'bars') {
+            ctx.fillStyle = 'rgba(241, 245, 249, 0.72)';
+            ctx.fillRect(x, Math.max(2, height - peaksRef.current[i] - 3), barW, 1.5);
+          }
+        }
+
+        // Overlay active EQ curve
+        if (mode === 'spectrum-eq') {
+          const bands = eqBandsRef.current;
+          const active = eqEnabledRef.current;
+          ctx.save();
+          ctx.beginPath();
+          const pts = EQ_FREQUENCIES.map((_, i) => {
+            const px = (i / (EQ_FREQUENCIES.length - 1)) * width;
+            const db = active ? bands[i] ?? 0 : 0;
+            const py = height * 0.5 - (db / 14) * (height * 0.38);
+            return { x: px, y: py };
+          });
+
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = 0; i < pts.length - 1; i++) {
+            const cx = (pts[i].x + pts[i + 1].x) * 0.5;
+            ctx.bezierCurveTo(cx, pts[i].y, cx, pts[i + 1].y, pts[i + 1].x, pts[i + 1].y);
+          }
+          ctx.strokeStyle = active ? '#38bdf8' : 'rgba(148, 163, 184, 0.6)';
+          ctx.lineWidth = 2.25;
+          ctx.stroke();
+
+          for (const p of pts) {
+            ctx.fillStyle = active ? '#f8fafc' : '#64748b';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      } else if (mode === 'wave') {
+        const midY = height / 2;
+        ctx.beginPath();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+
+        if (hasLiveSignal && time) {
+          const step = width / (time.length - 1);
+          for (let i = 0; i < time.length; i++) {
+            const v = (time[i] - 128) / 128;
+            const y = midY + v * (height * 0.42);
+            if (i === 0) ctx.moveTo(0, y);
+            else ctx.lineTo(i * step, y);
+          }
+        } else {
+          const samples = 120;
+          for (let i = 0; i <= samples; i++) {
+            const u = i / samples;
+            const env = Math.sin(u * Math.PI);
+            const y =
+              midY +
+              Math.sin(u * Math.PI * 8 + phase * 1.4) * (height * 0.14) * env +
+              Math.sin(u * Math.PI * 16 - phase) * (height * 0.05) * env;
+            if (i === 0) ctx.moveTo(u * width, y);
+            else ctx.lineTo(u * width, y);
+          }
+        }
+        ctx.stroke();
+
+        // Subtle secondary harmonic line
+        ctx.beginPath();
+        ctx.strokeStyle = 'rgba(241, 245, 249, 0.25)';
+        ctx.lineWidth = 1.2;
+        const samples = 80;
+        for (let i = 0; i <= samples; i++) {
+          const u = i / samples;
+          const amp = sampleBin(Math.floor(u * 40), 40);
+          const env = Math.sin(u * Math.PI);
+          const y = midY - amp * height * 0.28 * env * Math.sin(u * 18 + phase);
+          if (i === 0) ctx.moveTo(u * width, y);
+          else ctx.lineTo(u * width, y);
+        }
+        ctx.stroke();
+      } else if (mode === 'radial') {
+        const cx = width / 2;
+        const cy = height / 2;
+        const baseR = Math.min(width, height) * 0.26;
+        const maxExtra = Math.min(width, height) * 0.2;
+        const spokes = 64;
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        for (let i = 0; i < spokes; i++) {
+          const angle = (i / spokes) * Math.PI * 2 - Math.PI / 2;
+          const val = sampleBin(i % 32, 32);
+          const r1 = baseR + 3;
+          const r2 = r1 + Math.max(3, val * maxExtra);
+
+          ctx.strokeStyle = val > 0.55 ? '#f8fafc' : 'rgba(56, 189, 248, 0.8)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(angle) * r1, cy + Math.sin(angle) * r1);
+          ctx.lineTo(cx + Math.cos(angle) * r2, cy + Math.sin(angle) * r2);
+          ctx.stroke();
+        }
+      } else if (mode === 'particles') {
+        const cx = width / 2;
+        const cy = height / 2;
+        const bass = sampleBin(2, 32);
+        const maxDim = Math.min(width, height) * 0.48;
+
+        for (const p of particlesRef.current) {
+          if (!reducedMotion) {
+            p.angle += p.speed * (isPlaying ? 1 + bass * 2.2 : 0.35);
+          }
+          const energy = sampleBin(p.band, 40);
+          const dist = p.radius * maxDim + energy * maxDim * 0.42;
+          const px = cx + Math.cos(p.angle) * dist * (width / Math.max(height, 1) > 1.8 ? 1.45 : 1.05);
+          const py = cy + Math.sin(p.angle) * dist * 0.85;
+
+          ctx.fillStyle = energy > 0.52 ? `rgba(248, 250, 252, ${Math.min(0.95, p.alpha + 0.35)})` : `rgba(56, 189, 248, ${Math.min(0.85, p.alpha + energy * 0.4)})`;
+          ctx.beginPath();
+          ctx.arc(px, py, p.size + energy * 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Subtle bass ring
+        ctx.strokeStyle = `rgba(56, 189, 248, ${0.14 + bass * 0.35})`;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.arc(cx, cy, maxDim * (0.28 + bass * 0.16), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    };
+
+    rafId = requestAnimationFrame(draw);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [mode, isPlaying, targetFpsCap]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className={`w-full h-full block ${className}`}
+      aria-label="Grafik visualizer spektrum audio real-time"
+    />
+  );
+}

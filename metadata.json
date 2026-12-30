@@ -1,0 +1,6 @@
+{
+  "name": "Tron Player",
+  "description": "Pemutar multimedia modern dengan equalizer kustom 10-band, lirik real-time, visualizer spektrum, shader video GPU, dan peningkatan kualitas suara serta gambar otomatis berbasis AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
