@@ -5,6 +5,7 @@ import { EQ_FREQUENCIES, type VisualizerMode } from '../types/media';
 interface VisualizerCanvasProps {
   mode: VisualizerMode;
   isPlaying: boolean;
+  visible?: boolean;
   eqBands: number[];
   eqEnabled: boolean;
   targetFpsCap?: number;
@@ -22,7 +23,7 @@ interface Particle {
 
 export function VisualizerCanvas({
   mode,
-  isPlaying,
+  isPlaying, visible=true,
   eqBands,
   eqEnabled,
   targetFpsCap = 60,
@@ -53,6 +54,7 @@ export function VisualizerCanvas({
   }, []);
 
   useEffect(() => {
+    if(!visible)return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -81,7 +83,7 @@ export function VisualizerCanvas({
 
     const draw = (now: number) => {
       rafId = requestAnimationFrame(draw);
-      if (now - lastDraw < frameInterval && !reducedMotion) return;
+      if (now - lastDraw < (reducedMotion?250:isPlaying?frameInterval:100)) return;
       lastDraw = now;
 
       ctx.clearRect(0, 0, width, height);
@@ -296,7 +298,7 @@ export function VisualizerCanvas({
       cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, [mode, isPlaying, targetFpsCap]);
+  }, [mode, isPlaying, targetFpsCap,visible]);
 
   return (
     <canvas

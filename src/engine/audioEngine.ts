@@ -250,7 +250,11 @@ export class TronAudioEngine {
       this.dspWetGain.gain.setTargetAtTime(settings.enabled ? 1 : 0, now, ramp);
     }
 
-    this.preampNode.gain.setTargetAtTime(dbToLinear(settings.preamp), now, ramp);
+    // Bound estimated EQ boost to preserve headroom before the compressor.
+    const peakBoost=Math.max(0,...settings.bands.map(n=>Number.isFinite(n)?Math.max(-12,Math.min(12,n)):0))+
+      Math.max(0,settings.bassBoost,settings.vocalClarity,settings.trebleAir)+Math.max(0,20*Math.log10(Math.max(1,settings.stereoWidth)));
+    const safePreamp = Math.min(Number.isFinite(settings.preamp)?settings.preamp:0,-peakBoost-0.5);
+    this.preampNode.gain.setTargetAtTime(dbToLinear(Math.max(-30,safePreamp)), now, ramp);
 
     this.eqNodes.forEach((filter, i) => {
       const gain = settings.bands[i] ?? 0;
@@ -292,12 +296,12 @@ export class TronAudioEngine {
     const time = this.getTimeDomainData();
     if (!freq || !time || !this.ctx || !this.analyser) {
       return {
-        bassEnergy: 0.42,
-        midEnergy: 0.36,
-        trebleEnergy: 0.28,
-        rmsLevel: 0.32,
-        peakLevel: 0.68,
-        crestFactor: 0.55,
+        bassEnergy: 0,
+        midEnergy: 0,
+        trebleEnergy: 0,
+        rmsLevel: 0,
+        peakLevel: 0,
+        crestFactor: 0,
       };
     }
 

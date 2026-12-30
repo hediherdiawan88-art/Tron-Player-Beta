@@ -222,6 +222,7 @@ export class WebGLVideoEnhancer {
   ): boolean {
     if (!this.isReady || !this.gl || !this.program || !this.texture) return false;
     const gl = this.gl;
+    if(gl.isContextLost())return false;
 
     if (width <= 0 || height <= 0) return false;
     if (this.canvas.width !== width || this.canvas.height !== height) {
@@ -241,7 +242,9 @@ export class WebGLVideoEnhancer {
     }
 
     gl.uniform1i(this.uniforms.u_image, 0);
-    gl.uniform2f(this.uniforms.u_texelSize, 1 / width, 1 / height);
+    const tw=source instanceof HTMLVideoElement ? source.videoWidth : source.width;
+    const th=source instanceof HTMLVideoElement ? source.videoHeight : source.height;
+    gl.uniform2f(this.uniforms.u_texelSize, 1 / (tw||width), 1 / (th||height));
     gl.uniform1f(this.uniforms.u_enabled, settings.enabled ? 1 : 0);
     gl.uniform1f(this.uniforms.u_sharpness, settings.sharpness);
     gl.uniform1f(this.uniforms.u_contrast, settings.contrast);

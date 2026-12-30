@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {localEnhance,localFormatLyrics,projectionCpu} from '../src/engine/localEnhance.ts';
+import {resolveActivePipeline} from '../src/engine/hardwareEngine.ts';
+const near=(a:number,b:number)=>assert.ok(Math.abs(a-b)<1e-5);
+const v=projectionCpu([.8,.3,.1]);near(v[0],-1.2);near(v[1],.3);near(v[2],.9);
+assert.equal(localFormatLyrics('[00:01.50]contoh',90),'[00:01.50]contoh');
+assert.equal(localFormatLyrics('contoh satu\ncontoh dua',10),'[00:00.00]contoh satu\n[00:05.00]contoh dua');
+const result=await localEnhance('Bass dalam','eco',null,null);
+assert.equal(result.audio.eqBands.length,10);
+assert.ok(result.audio.preamp<=0);
+assert.ok(result.summary.includes('CPU lokal'));
+assert.ok(!result.summary.includes('WebNN NPU (hasil'));
+assert.equal(result.recommendedEngine,'auto');
+assert.equal(resolveActivePipeline('eco',null).targetFpsCap,30);
+console.log('LOCAL_DSP_TESTS_OK');

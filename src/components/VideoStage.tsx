@@ -10,6 +10,8 @@ interface VideoStageProps {
   currentTime: number;
   shader: VideoShaderSettings;
   useGpuShader: boolean;
+  visible: boolean;
+  fpsCap: number;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   sourceCanvasRef: React.RefObject<HTMLCanvasElement | null>;
   onShaderChange: (patch: Partial<VideoShaderSettings>) => void;
@@ -22,7 +24,7 @@ export function VideoStage({
   isPlaying,
   currentTime,
   shader,
-  useGpuShader,
+  useGpuShader, visible, fpsCap,
   videoRef,
   sourceCanvasRef,
   onShaderChange,
@@ -64,7 +66,9 @@ export function VideoStage({
 
   // Procedural demo scene + WebGL2 GPU shader loop
   useEffect(() => {
+    if(!visible)return;
     let rafId = 0;
+    let lastFrame=-Infinity;
 
     const renderProceduralFrame = (ctx: CanvasRenderingContext2D, w: number, h: number, t: number) => {
       // Base mastering stage backdrop
@@ -152,6 +156,8 @@ export function VideoStage({
 
     const tick = (now: number) => {
       rafId = requestAnimationFrame(tick);
+      if(now-lastFrame<1000/(isPlaying?fpsCap:10))return;
+      lastFrame=now;
       const t = currentTime + now * 0.0005;
 
       if (isProceduralDemo) {
@@ -175,8 +181,9 @@ export function VideoStage({
         const vid = videoRef.current;
         if (!vid || vid.readyState < 2) return;
         if (useGpuShader && enhancerRef.current?.isReady) {
-          const vw = Math.min(1920, vid.videoWidth || 1280);
-          const vh = Math.min(1080, vid.videoHeight || 720);
+          const ow=vid.videoWidth||1280,oh=vid.videoHeight||720;
+          const scale=Math.min(1,1920/ow,1080/oh);
+          const vw=Math.round(ow*scale),vh=Math.round(oh*scale);
           const ok = enhancerRef.current.render(vid, vw, vh, shader);
           if (!ok && webglActive) setWebglActive(false);
         }
@@ -185,7 +192,7 @@ export function VideoStage({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isProceduralDemo, isPlaying, currentTime, shader, useGpuShader, track.title, videoRef, sourceCanvasRef, webglActive]);
+  }, [isProceduralDemo, isPlaying, currentTime, shader, useGpuShader, track.title, videoRef, sourceCanvasRef, webglActive,visible,fpsCap]);
 
   const updateSplitFromClientX = (clientX: number) => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -234,10 +241,10 @@ export function VideoStage({
       />
 
       {/* Real-time WebGL2 GPU Shader output canvas */}
-      {useGpuShader && webglActive && (
+      {useGpuShader && (
         <canvas
           ref={glCanvasRef}
-          className="w-full h-full object-contain block"
+          className={`w-full h-full object-contain ${webglActive?'block':'hidden'}`}
         />
       )}
 

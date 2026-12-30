@@ -23,6 +23,7 @@ import { UrlModal } from './components/UrlModal';
 import { VideoStage } from './components/VideoStage';
 import { VisualizerCanvas } from './components/VisualizerCanvas';
 import { audioEngine } from './engine/audioEngine';
+import { DESKTOP,localEnhance,localFormatLyrics } from './engine/localEnhance';
 import { INITIAL_DEMO_TRACKS, synthesizeDemoWav } from './engine/demoMedia';
 import { probeHardwareCapabilities, resolveActivePipeline } from './engine/hardwareEngine';
 import { findActiveLyricIndex, formatTime, parseLyrics } from './engine/lyricsParser';
@@ -82,6 +83,7 @@ export default function App() {
   const [urlModalOpen, setUrlModalOpen] = useState(false);
 
   const [tracks, setTracks] = useState<MediaTrack[]>(INITIAL_DEMO_TRACKS);
+  const localUrls=useRef(new Set<string>());
   const [currentTrackId, setCurrentTrackId] = useState<string>(INITIAL_DEMO_TRACKS[0].id);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -217,7 +219,7 @@ export default function App() {
 
   // Load media src when currentTrack changes
   useEffect(() => {
-    if (!currentTrack) return;
+    if (!currentTrack) {audioRef.current?.pause();videoRef.current?.pause();return;}
 
     const el = usesVideoElement ? videoRef.current : audioRef.current;
     const other = usesVideoElement ? audioRef.current : videoRef.current;
@@ -276,10 +278,14 @@ export default function App() {
       if (tracks.length === 0) return;
       const safeIdx = ((index % tracks.length) + tracks.length) % tracks.length;
       const next = tracks[safeIdx];
+      if(next.id===currentTrackId) {
+        const el=getActiveMediaEl();if(el){el.currentTime=0;audioEngine.attachElement(el);el.play().catch(()=>setIsPlaying(false));}
+        return;
+      }
       setCurrentTrackId(next.id);
       setIsPlaying(true);
     },
-    [tracks]
+    [tracks,currentTrackId,getActiveMediaEl]
   );
 
   const handleNext = useCallback(() => {
@@ -360,6 +366,23 @@ export default function App() {
     [getActiveMediaEl, duration]
   );
 
+  useEffect(()=>{
+    if(!('mediaSession' in navigator))return;
+    const ms=navigator.mediaSession;
+    if(currentTrack) ms.metadata=new MediaMetadata({title:currentTrack.title,artist:currentTrack.artist,album:currentTrack.album});
+    else ms.metadata=null;
+    ms.playbackState=isPlaying?'playing':currentTrack?'paused':'none';
+    const handlers: Array<[MediaSessionAction,MediaSessionActionHandler]>= [
+      ['play',()=>{if(getActiveMediaEl()?.paused)togglePlay();}],
+      ['pause',()=>{getActiveMediaEl()?.pause();setIsPlaying(false);}],
+      ['nexttrack',handleNext],['previoustrack',handlePrev],
+      ['seekbackward',()=>handleSeek((getActiveMediaEl()?.currentTime||0)-5)],
+      ['seekforward',()=>handleSeek((getActiveMediaEl()?.currentTime||0)+5)]
+    ];
+    for(const [a,h] of handlers)try{ms.setActionHandler(a,h);}catch{}
+    return ()=>{for(const [a] of handlers)try{ms.setActionHandler(a,null);}catch{}};
+  },[currentTrack,isPlaying,togglePlay,handleNext,handlePrev,handleSeek,getActiveMediaEl]);
+
   // Import local files (audio, video, lyrics)
   const importFiles = useCallback(
     (fileList: FileList | File[]) => {
@@ -371,21 +394,7 @@ export default function App() {
 
       for (const file of files) {
         const name = file.name;
-        if (LYRIC_EXT.test(name)) {
-          const reader = new FileReader();
-          reader.onload = () => {
-            if (typeof reader.result === 'string' && currentTrackId) {
-              const lrcText = reader.result;
-              setTracks((prev) =>
-                prev.map((t) => (t.id === currentTrackId ? { ...t, lrcText } : t))
-              );
-              showToast(`Lirik "${name}" dipasang ke media aktif.`);
-            }
-          };
-          reader.readAsText(file);
-          attachedLyrics++;
-          continue;
-        }
+        if (LYRIC_EXT.test(name)) { attachedLyrics++; continue; }
 
         const isVideo = file.type.startsWith('video/') || VIDEO_EXT.test(name);
         const isAudio = file.type.startsWith('audio/') || AUDIO_EXT.test(name);
@@ -394,6 +403,7 @@ export default function App() {
         const cleanTitle = name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
         const ext = name.split('.').pop()?.toUpperCase() || (isVideo ? 'VIDEO' : 'AUDIO');
         const url = URL.createObjectURL(file);
+        localUrls.current.add(url);
 
         addedTracks.push({
           id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -408,6 +418,12 @@ export default function App() {
         });
       }
 
+      for(const file of files.filter(f=>LYRIC_EXT.test(f.name))){
+        const base=file.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').toLowerCase();
+        const target=addedTracks.find(t=>t.title.toLowerCase()===base)?.id??addedTracks[0]?.id??currentTrackId;
+        if(!target||file.size>2*1024*1024)continue;
+        file.text().then(lrcText=>{setTracks(prev=>prev.map(t=>t.id===target?{...t,lrcText}:t));showToast(`Lirik "${file.name}" dipasang.`);}).catch(()=>showToast('Gagal membaca lirik.', 'error'));
+      }
       if (addedTracks.length > 0) {
         setTracks((prev) => [...addedTracks, ...prev]);
         setCurrentTrackId(addedTracks[0].id);
@@ -449,6 +465,8 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
+      if ((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='o') {e.preventDefault();fileInputRef.current?.click();return;}
+      if(e.ctrlKey||e.metaKey||e.altKey)return;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
       if (e.code === 'Space') {
@@ -496,6 +514,15 @@ export default function App() {
       const videoSource = isProceduralDemoVideo ? sourceCanvasRef.current : videoRef.current;
       const videoStats = currentTrack.kind === 'video' ? sampleVideoFrameStats(videoSource) : null;
 
+      let result:AiEnhanceResponse;
+      if(DESKTOP){
+        result=await localEnhance(aiGoal,computeMode,isPlaying?audioStats:null,videoStats);
+        if(result.recommendedEngine==='npu'){
+          setCapabilities(c=>c?{...c,npuAvailable:true,npuLabel:'WebNN NPU: hasil proyeksi tervalidasi; cek Task Manager'}:c);
+        } else if(computeMode==='auto'||computeMode==='npu') {
+          setCapabilities(c=>c?{...c,npuAvailable:false,npuLabel:'Inferensi NPU belum tervalidasi; profil CPU'}:c);
+        }
+      } else {
       const res = await fetch('/api/ai-enhance', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -515,7 +542,8 @@ export default function App() {
         throw new Error(data.error || 'Gagal menjalankan optimasi AI.');
       }
 
-      const result = data as AiEnhanceResponse;
+      result = data as AiEnhanceResponse;
+      }
       setAiSummary(result);
 
       if (result.audio && Array.isArray(result.audio.eqBands) && result.audio.eqBands.length === 10) {
@@ -556,7 +584,7 @@ export default function App() {
     } finally {
       setIsAiBusy(false);
     }
-  }, [currentTrack, isAiBusy, isProceduralDemoVideo, duration, aiGoal, showToast]);
+  }, [currentTrack, isAiBusy, isProceduralDemoVideo, duration, aiGoal, showToast,computeMode,isPlaying]);
 
   // AI Lyrics handler
   const handleAiLyricsAction = useCallback(
@@ -564,6 +592,14 @@ export default function App() {
       if (!currentTrack || isAiBusy) return;
       setIsAiBusy(true);
       try {
+        if(DESKTOP){
+          if(mode!=='format_lrc') throw Error('Windows offline: impor lirik sendiri; generasi dan terjemahan daring tidak diaktifkan.');
+          const lrc=localFormatLyrics(currentTrack.lrcText||'',duration||currentTrack.duration);
+          if(!lrc)throw Error('Masukkan teks lirik terlebih dahulu.');
+          setTracks(prev=>prev.map(t=>t.id===currentTrack.id?{...t,lrcText:lrc}:t));
+          showToast('Format LRC lokal diterapkan; timestamp estimasi dapat diedit.');
+          return;
+        }
         const res = await fetch('/api/ai-lyrics', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -670,7 +706,12 @@ export default function App() {
     }
   };
 
+  const clearAll=()=>{getActiveMediaEl()?.pause();for(const el of [audioRef.current,videoRef.current])if(el){el.removeAttribute('src');el.load();}for(const url of localUrls.current) URL.revokeObjectURL(url);localUrls.current.clear();setTracks([]);setCurrentTrackId('');setIsPlaying(false);};
+  useEffect(()=>()=>{for(const url of localUrls.current) URL.revokeObjectURL(url);},[]);
   const handleRemoveTrack = (id: string) => {
+    const removed=tracks.find(t=>t.id===id);
+    if(removed?.isLocalFile){URL.revokeObjectURL(removed.src);localUrls.current.delete(removed.src);}
+    if(id===currentTrackId)getActiveMediaEl()?.pause();
     setTracks((prev) => {
       const next = prev.filter((t) => t.id !== id);
       if (id === currentTrackId) {
@@ -742,6 +783,7 @@ export default function App() {
         onTimeUpdate={!usesVideoElement ? handleTimeUpdate : undefined}
         onLoadedMetadata={!usesVideoElement ? handleLoadedMetadata : undefined}
         onEnded={!usesVideoElement ? handleEnded : undefined}
+        onError={()=>{if(!usesVideoElement){setIsPlaying(false);showToast('Media tidak dapat didekode. Periksa format/codec atau URL.', 'error');}}}
         onPlay={() => !usesVideoElement && setIsPlaying(true)}
         onPause={() => !usesVideoElement && setIsPlaying(false)}
       />
@@ -755,6 +797,7 @@ export default function App() {
         onEnded={handleEnded}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
+        onError={()=>{setIsPlaying(false);showToast('Video tidak dapat didekode. Periksa codec atau URL.', 'error');}}
       />
 
       {/* Top Bar — Strict 3-Zone Contract */}
@@ -765,7 +808,7 @@ export default function App() {
           onClick={() => setActiveTab('player')}
           className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer"
         >
-          Tron Player
+          Tron Player{DESKTOP?' · Windows':''}
         </button>
 
         {/* Zone 2: 4 clean single-line nav links */}
@@ -843,8 +886,8 @@ export default function App() {
         {/* Left Primary Stage */}
         <main className="overflow-y-auto tron-scroll px-5 sm:px-7 py-6">
           <div className="max-w-5xl mx-auto">
-            {activeTab === 'player' && currentTrack && (
-              <div className="space-y-6">
+            {currentTrack && (
+              <div className={activeTab==='player'?'space-y-6':'hidden'}>
                 {/* Video Stage OR Audio Studio Stage */}
                 {currentTrack.kind === 'video' ? (
                   <div ref={stageContainerRef} className="space-y-4">
@@ -854,6 +897,8 @@ export default function App() {
                       currentTime={currentTime}
                       shader={shader}
                       useGpuShader={computeMode !== 'eco'}
+                      visible={activeTab==='player'}
+                      fpsCap={activePipeline.targetFpsCap}
                       videoRef={videoRef}
                       sourceCanvasRef={sourceCanvasRef}
                       onShaderChange={(patch) => setShader((prev) => ({ ...prev, ...patch }))}
@@ -897,6 +942,7 @@ export default function App() {
                         eqBands={dsp.bands}
                         eqEnabled={dsp.enabled}
                         targetFpsCap={activePipeline.targetFpsCap}
+                        visible={activeTab==='player'}
                       />
                     </div>
                   </div>
@@ -954,7 +1000,7 @@ export default function App() {
                             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-[#38BDF8] text-[#0A0B0E] hover:bg-[#7DD3FC] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                           >
                             <Sparkles className="w-3.5 h-3.5" />
-                            {isAiBusy ? 'Menganalisis...' : 'Optimasi AI Otomatis'}
+                            {isAiBusy ? 'Menganalisis...' : DESKTOP?'Optimasi DSP Lokal':'Optimasi AI Otomatis'}
                           </button>
                           <button
                             type="button"
@@ -1005,6 +1051,7 @@ export default function App() {
                           eqBands={dsp.bands}
                           eqEnabled={dsp.enabled}
                           targetFpsCap={activePipeline.targetFpsCap}
+                        visible={activeTab==='player'}
                         />
                       </div>
                     </div>
@@ -1146,18 +1193,14 @@ export default function App() {
                 currentTrackId={currentTrackId}
                 isPlaying={isPlaying}
                 onSelect={(track) => {
-                  setCurrentTrackId(track.id);
-                  setIsPlaying(true);
+                  if(track.id===currentTrackId){const el=getActiveMediaEl();if(el?.paused)togglePlay();}else {setCurrentTrackId(track.id);setIsPlaying(true);}
                   setActiveTab('player');
                 }}
                 onAddFiles={() => fileInputRef.current?.click()}
                 onOpenUrlModal={() => setUrlModalOpen(true)}
                 onRemove={handleRemoveTrack}
                 onMove={handleMoveTrack}
-                onClearAll={() => {
-                  setTracks([]);
-                  setIsPlaying(false);
-                }}
+                onClearAll={clearAll}
               />
             ) : currentTrack ? (
               <LyricsPanel
@@ -1360,8 +1403,7 @@ export default function App() {
                 currentTrackId={currentTrackId}
                 isPlaying={isPlaying}
                 onSelect={(track) => {
-                  setCurrentTrackId(track.id);
-                  setIsPlaying(true);
+                  if(track.id===currentTrackId){const el=getActiveMediaEl();if(el?.paused)togglePlay();}else {setCurrentTrackId(track.id);setIsPlaying(true);}
                   setActiveTab('player');
                   setMobileDrawerOpen(false);
                 }}
@@ -1375,10 +1417,7 @@ export default function App() {
                 }}
                 onRemove={handleRemoveTrack}
                 onMove={handleMoveTrack}
-                onClearAll={() => {
-                  setTracks([]);
-                  setIsPlaying(false);
-                }}
+                onClearAll={clearAll}
               />
             </div>
           </div>
@@ -1430,6 +1469,7 @@ interface VideoEventBridgeProps {
   onEnded: () => void;
   onPlay: () => void;
   onPause: () => void;
+  onError:()=>void;
 }
 
 function VideoEventBridge({
@@ -1439,7 +1479,7 @@ function VideoEventBridge({
   onLoadedMetadata,
   onEnded,
   onPlay,
-  onPause,
+  onPause, onError,
 }: VideoEventBridgeProps) {
   useEffect(() => {
     const el = videoRef.current;
@@ -1450,6 +1490,7 @@ function VideoEventBridge({
     el.addEventListener('ended', onEnded);
     el.addEventListener('play', onPlay);
     el.addEventListener('pause', onPause);
+    el.addEventListener('error',onError);
 
     return () => {
       el.removeEventListener('timeupdate', onTimeUpdate);
@@ -1457,8 +1498,9 @@ function VideoEventBridge({
       el.removeEventListener('ended', onEnded);
       el.removeEventListener('play', onPlay);
       el.removeEventListener('pause', onPause);
+      el.removeEventListener('error',onError);
     };
-  }, [videoRef, active, onTimeUpdate, onLoadedMetadata, onEnded, onPlay, onPause]);
+  }, [videoRef, active, onTimeUpdate, onLoadedMetadata, onEnded, onPlay, onPause,onError]);
 
   return null;
 }

@@ -26,20 +26,7 @@ export async function probeHardwareCapabilities(sampleRate: number | null): Prom
   let npuLabel = 'WebNN tidak terdeteksi di browser ini';
 
   if (nav.ml && typeof nav.ml.createContext === 'function') {
-    try {
-      await nav.ml.createContext({ deviceType: 'npu', powerPreference: 'low-power' });
-      npuAvailable = true;
-      npuLabel = 'WebNN NPU aktif';
-    } catch {
-      try {
-        await nav.ml.createContext({ powerPreference: 'default' });
-        npuAvailable = true;
-        npuLabel = 'WebNN tersedia (mode adaptif)';
-      } catch {
-        npuAvailable = false;
-        npuLabel = 'WebNN tersedia tetapi NPU belum diizinkan';
-      }
-    }
+    npuLabel = 'API WebNN tersedia; uji inferensi dari Optimasi Lokal';
   }
 
   let webGpuAvailable = false;
@@ -104,7 +91,7 @@ export function resolveActivePipeline(mode: ComputeMode, caps: HardwareCapabilit
 
   if (mode === 'eco') {
     return {
-      aiPath: 'AI Server + DSP Ringan',
+      aiPath: 'DSP lokal ringan',
       videoPath: 'Filter CSS Hemat Daya',
       audioPath: 'Web Audio DSP (10-Band EQ)',
       fftSize: 512,
@@ -114,7 +101,7 @@ export function resolveActivePipeline(mode: ComputeMode, caps: HardwareCapabilit
 
   if (mode === 'gpu') {
     return {
-      aiPath: hasWebGpu ? 'WebGPU + AI Server' : 'WebGL2 + AI Server',
+      aiPath: hasWebGpu ? 'WebNN GPU opsional / DSP CPU' : 'DSP CPU / shader GPU',
       videoPath: hasWebgl2 ? 'Shader WebGL2 Penuh' : 'Filter CSS Standar',
       audioPath: 'Web Audio DSP (Presisi Tinggi)',
       fftSize: 2048,
@@ -124,7 +111,7 @@ export function resolveActivePipeline(mode: ComputeMode, caps: HardwareCapabilit
 
   if (mode === 'npu') {
     return {
-      aiPath: hasNpu ? 'WebNN NPU + AI Server' : 'Fallback Adaptif + AI Server',
+      aiPath: hasNpu ? 'WebNN NPU diuji / DSP CPU' : 'NPU belum tervalidasi / DSP CPU',
       videoPath: hasWebgl2 ? 'Shader WebGL2 (Beban Berat)' : 'Filter CSS Standar',
       audioPath: 'Web Audio DSP + Profiling Lokal',
       fftSize: 1024,
@@ -134,7 +121,7 @@ export function resolveActivePipeline(mode: ComputeMode, caps: HardwareCapabilit
 
   // auto hybrid
   return {
-    aiPath: hasNpu ? 'WebNN NPU + AI Server' : hasWebGpu ? 'WebGPU + AI Server' : 'AI Server + Profiling Lokal',
+    aiPath: hasNpu ? 'WebNN NPU diuji / DSP CPU' : hasWebGpu ? 'WebNN GPU opsional / DSP CPU' : 'Optimasi profil lokal / DSP CPU',
     videoPath: hasWebgl2 ? 'Shader WebGL2 Real-Time' : 'Filter CSS Standar',
     audioPath: 'Web Audio DSP (10-Band EQ)',
     fftSize: 2048,

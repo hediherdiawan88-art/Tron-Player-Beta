@@ -1,4 +1,5 @@
 import { Cpu, RotateCcw, Sparkles, Sliders, MonitorPlay } from 'lucide-react';
+import { DESKTOP } from '../engine/localEnhance';
 import { resolveActivePipeline } from '../engine/hardwareEngine';
 import type {
   AiEnhanceResponse,
@@ -26,12 +27,12 @@ const COMPUTE_OPTIONS: { id: ComputeMode; title: string; desc: string }[] = [
   {
     id: 'auto',
     title: 'Otomatis (Hibrida)',
-    desc: 'Mengutamakan NPU bila tersedia, lalu GPU untuk shader video dan Web Audio DSP untuk suara.',
+    desc: 'Mencoba WebNN NPU pada optimasi lokal; shader video GPU dan DSP audio Web Audio.',
   },
   {
     id: 'npu',
     title: 'Prioritas NPU',
-    desc: 'Mengarahkan analisis AI dan profil audio ke WebNN NPU agar daya tetap efisien.',
+    desc: 'Uji proyeksi profil melalui WebNN NPU. Jika tidak didukung, profil memakai CPU.',
   },
   {
     id: 'gpu',
@@ -78,7 +79,7 @@ export function EnginePanel({
             Mesin AI & Akselerasi Perangkat Keras
           </h2>
           <p className="text-sm text-slate-400 mt-0.5 max-w-2xl">
-            Atur pembagian beban NPU, GPU, dan optimasi AI otomatis untuk meningkatkan kualitas suara serta kejernihan gambar secara real-time.
+            Atur shader video GPU, DSP audio CPU, dan jalur proyeksi profil WebNN NPU/GPU yang opsional.
           </p>
         </div>
 
@@ -89,7 +90,7 @@ export function EnginePanel({
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium bg-[#38BDF8] text-[#0A0B0E] hover:bg-[#7DD3FC] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Sparkles className="w-4 h-4" />
-          {isAiBusy ? 'Menganalisis Media...' : 'Peningkatan AI Otomatis'}
+          {isAiBusy ? 'Menganalisis Media...' : DESKTOP?'Optimasi DSP Lokal':'Peningkatan AI Otomatis'}
         </button>
       </div>
 
@@ -130,7 +131,7 @@ export function EnginePanel({
           </div>
         ) : (
           <p className="text-xs text-slate-400 leading-relaxed">
-            Saat tombol ditekan, Tron Player mengukur energi frekuensi audio (bass, mid, treble, crest factor) dan kontras frame video yang sedang diputar lalu mengirimnya ke mesin AI untuk menyetel 10-band EQ dan shader GPU secara otomatis.
+            {DESKTOP?'Statistik audio dan video diproses di perangkat. Perhitungan profil mencoba WebNN sesuai mode; jika tidak didukung, CPU menjadi cadangan. Tidak ada media dikirim ke layanan AI.':'Saat tombol ditekan, statistik audio/video dikirim ke mesin AI server untuk optimasi profil.'}
           </p>
         )}
       </div>
