@@ -16,7 +16,7 @@ internal static class CodecService
     internal const long DownloadBytes = 119467219;
     internal const long MaxCache = 10L * 1024 * 1024 * 1024;
     const long Reserve = 4L * 1024 * 1024 * 1024;
-    const string Formats = "mpegts,mpeg,mpegvideo,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,flv,ogg,wav,mp3,aac,aiff,flac,ape,wv,ac3,eac3,dts,rm,tta";
+    internal const string Formats = "mpegts,mpeg,mpegvideo,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,flv,ogg,wav,mp3,aac,aiff,flac,ape,wv,ac3,eac3,dts,rm,tta";
     internal static string Base => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TronPlayer");
     internal static string Cache => Path.Combine(Base,"CodecCache");
     internal static string Tools => Path.Combine(Base,"CodecTools","ffmpeg-9.1");

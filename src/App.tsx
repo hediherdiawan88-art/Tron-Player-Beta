@@ -24,6 +24,9 @@ import { VideoStage } from './components/VideoStage';
 import { Splash, OrbitDisc, MiniPlayer, MiniButton, TrayButton } from './components/PearlStudio';
 import { storeFile, removeFile, removeAllFiles, savePlaylist, restorePlaylist } from './engine/playlistStore';
 import { KaraokeCaption } from './components/KaraokeCaption';
+import { SmartSubtitleCaption, SmartSubtitlePanel } from './components/SmartSubtitle';
+import { DEFAULT_SUBTITLE, registerSubtitleSource, removeSubtitleSource, clearSubtitleSources, type SubtitleSettings } from './engine/smartSubtitle';
+import { useSmartSubtitle } from './engine/useSmartSubtitle';
 import { desktopHost, transcribe, hostCommand } from './engine/nativeBridge';
 import { AUDIO_EXT, VIDEO_EXT, CODEC_ACCEPT, requiresCodec, prepareCodec, deleteCodec, clearCodec } from './engine/codec';
 import { VisualizerCanvas } from './components/VisualizerCanvas';
@@ -93,6 +96,10 @@ export default function App() {
   const [captionLead,setCaptionLead]=useState(()=>Math.max(0,Math.min(5,loadJson("tron_caption_lead_v1",2))));
   const [captionStage,setCaptionStage]=useState("");
   const [codecStage,setCodecStage]=useState("");
+  const [subtitleSettings,setSubtitleSettings]=useState<SubtitleSettings>(()=>({...DEFAULT_SUBTITLE,...loadJson('tron_smart_subtitle_v1',DEFAULT_SUBTITLE)}));
+  const [lyricsView,setLyricsView]=useState<'karaoke'|'subtitle'>('karaoke');
+  const changeSubtitle=useCallback((patch:Partial<SubtitleSettings>)=>setSubtitleSettings(v=>({...v,...patch})),[]);
+  useEffect(()=>{try{localStorage.setItem('tron_smart_subtitle_v1',JSON.stringify(subtitleSettings));}catch{}},[subtitleSettings]);
   const importJob=useRef<AbortController|null>(null);
   const [playlistReady,setPlaylistReady]=useState(false);
   const persistSafe=useRef(true);
@@ -136,6 +143,9 @@ export default function App() {
     [tracks, currentTrackId]
   );
 
+  const updateSubtitleTrack=useCallback((id:string,fn:(track:MediaTrack)=>MediaTrack)=>setTracks(prev=>prev.map(t=>t.id===id?fn(t):t)),[]);
+  const smart=useSmartSubtitle(currentTrack,currentTime,subtitleSettings,DESKTOP&&!!desktopHost()&&playlistReady&&!isAiBusy&&!codecStage&&!importJob.current,updateSubtitleTrack);
+  const smartStop=smart.stop;
   const allPresets = useMemo(() => [...DEFAULT_PRESETS, ...customPresets], [customPresets]);
 
   const activePipeline = useMemo(
@@ -439,6 +449,7 @@ export default function App() {
       if (files.length === 0) return;
       if(importJob.current){showToast('Tunggu media sebelumnya selesai disiapkan.');return;}
       const job=new AbortController();importJob.current=job;
+      await smartStop();
       let failures=0;
       const addedTracks: MediaTrack[] = [];
       const pendingFiles: Array<[string,File]>=[];
@@ -469,6 +480,8 @@ export default function App() {
         const url = result?.src||URL.createObjectURL(file);
         if(!result)localUrls.current.add(url);
 
+        const subtitleSource=!result&&DESKTOP&&desktopHost()&&kind==='video'?crypto.randomUUID():undefined;
+        if(subtitleSource)void registerSubtitleSource(subtitleSource,file);
         addedTracks.push({
           id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           title: cleanTitle,
@@ -480,12 +493,13 @@ export default function App() {
           src: url,
           isLocalFile: !result,
           ...(result?{codecCache:result.name,codecMode:result.mode}:{}),
+          ...(subtitleSource?{subtitleSource,subtitleSize:file.size}:{}),
         });
         if(!result)pendingFiles.push([addedTracks[addedTracks.length-1].id,file]);
       }
 
       if(job.signal.aborted){
-        for(const track of addedTracks){if(track.codecCache)deleteCodec(track.codecCache);else{URL.revokeObjectURL(track.src);localUrls.current.delete(track.src);}}
+        for(const track of addedTracks){removeSubtitleSource(track.subtitleSource);if(track.codecCache)deleteCodec(track.codecCache);else{URL.revokeObjectURL(track.src);localUrls.current.delete(track.src);}}
         showToast('Impor media dibatalkan.');return;
       }
       for(const file of files.filter(f=>LYRIC_EXT.test(f.name))){
@@ -506,7 +520,7 @@ export default function App() {
       }
       }finally{importJob.current=null;setCodecStage('');}
     },
-    [currentTrackId, showToast,playlistReady]
+    [currentTrackId, showToast,playlistReady,smartStop]
   );
 
   // Add stream URL
@@ -786,10 +800,12 @@ export default function App() {
     }
   };
 
-  const clearAll=()=>{if(!window.confirm('Hapus playlist dan salinan media tersimpan? File asli tetap aman.'))return;persistSafe.current=true;importJob.current?.abort();clearCodec();void removeAllFiles().catch(()=>showToast('Gagal membersihkan salinan tersimpan.','error'));getActiveMediaEl()?.pause();for(const el of [audioRef.current,videoRef.current])if(el){el.removeAttribute('src');el.load();}for(const url of localUrls.current) URL.revokeObjectURL(url);localUrls.current.clear();setTracks([]);setCurrentTrackId('');setIsPlaying(false);};
+  const clearAll=()=>{if(!window.confirm('Hapus playlist dan salinan media tersimpan? File asli tetap aman.'))return;persistSafe.current=true;importJob.current?.abort();void smartStop();clearSubtitleSources();clearCodec();void removeAllFiles().catch(()=>showToast('Gagal membersihkan salinan tersimpan.','error'));getActiveMediaEl()?.pause();for(const el of [audioRef.current,videoRef.current])if(el){el.removeAttribute('src');el.load();}for(const url of localUrls.current) URL.revokeObjectURL(url);localUrls.current.clear();setTracks([]);setCurrentTrackId('');setIsPlaying(false);};
   useEffect(()=>()=>{for(const url of localUrls.current) URL.revokeObjectURL(url);},[]);
   const handleRemoveTrack = (id: string) => {
     const removed=tracks.find(t=>t.id===id);
+    removeSubtitleSource(removed?.subtitleSource);
+    if(id===currentTrackId)void smartStop();
     if(removed?.codecCache)deleteCodec(removed.codecCache);
     if(removed?.isLocalFile){void removeFile(id).catch(()=>showToast('Gagal menghapus salinan tersimpan.','error'));URL.revokeObjectURL(removed.src);localUrls.current.delete(removed.src);}
     if(id===currentTrackId)getActiveMediaEl()?.pause();
@@ -827,7 +843,7 @@ export default function App() {
   const activeLyricText = activeLyricIdx >= 0 ? currentLyrics[activeLyricIdx]?.text : null;
 
   const captionControl=(
-    <button type="button" className={"caption-cc "+(captionOn&&currentLyrics.length?"caption-active":"")} title={currentLyrics.length?"Aktif/nonaktifkan caption karaoke":"Buat caption otomatis di tab Lirik"} aria-label="Caption karaoke" onClick={()=>{if(currentLyrics.length)setCaptionOn(v=>!v);else setActiveTab('lyrics');}}>CC</button>
+    <button type="button" className={"caption-cc "+(captionOn&&currentLyrics.length?"caption-active":"")} title={currentLyrics.length?"Aktif/nonaktifkan caption karaoke":"Buat caption otomatis di tab Lirik"} aria-label="Caption karaoke" onClick={()=>{if(currentTrack?.kind==='video')changeSubtitle({enabled:false});if(currentLyrics.length)setCaptionOn(v=>!v);else{setLyricsView('karaoke');setActiveTab('lyrics');}}}>CC</button>
   );
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
@@ -997,7 +1013,7 @@ export default function App() {
                       onShaderChange={(patch) => setShader((prev) => ({ ...prev, ...patch }))}
                       onToggleFullscreen={handleToggleFullscreen}
                       onTogglePip={handleTogglePip}
-                      caption={captionOn?<KaraokeCaption lines={currentLyrics} time={currentTime} offset={lyricOffset} lead={captionLead} video/>:null}
+                      caption={subtitleSettings.enabled&&!currentTrack.isDemo&&!currentTrack.isStreamUrl?<SmartSubtitleCaption track={currentTrack} time={currentTime} dual={subtitleSettings.dual} status={smart.error?(smart.error==='SOURCE_REQUIRED'?'Auto CC · pilih file via ⚙':'Auto CC · periksa pengaturan ⚙'):smart.stage}/>:captionOn?<KaraokeCaption lines={currentLyrics} time={currentTime} offset={lyricOffset} lead={captionLead} video/>:null}
                     />
 
                     {/* Below video metadata + quick actions */}
@@ -1017,6 +1033,7 @@ export default function App() {
 
                       <div className="flex items-center gap-2 shrink-0">
                         {captionControl}
+                        {DESKTOP&&desktopHost()&&!currentTrack.isDemo&&!currentTrack.isStreamUrl&&<><button type="button" aria-label="Auto CC Smart Subtitle" title={smart.stage||smart.error||'Auto CC percakapan lokal'} className={"caption-cc "+(subtitleSettings.enabled?"caption-active":"")} onClick={()=>{smart.retry();changeSubtitle({enabled:!subtitleSettings.enabled});}}>Auto CC{smart.busy?' •':''}</button><button type="button" className="caption-cc" aria-label="Pengaturan Smart Subtitle" title="Pengaturan subtitle" onClick={()=>{setLyricsView('subtitle');setActiveTab('lyrics');}}>⚙</button></>}
                         <button
                           type="button"
                           onClick={handleAiAutoEnhance}
@@ -1185,7 +1202,8 @@ export default function App() {
             )}
 
             {activeTab === 'lyrics' && currentTrack && (
-              <><div className='karaoke-options'><label><input type='checkbox' checked={captionOn} onChange={e=>setCaptionOn(e.target.checked)}/> Caption karaoke</label><label>Preview baris <select aria-label='Lead caption' value={captionLead} onChange={e=>setCaptionLead(Number(e.target.value))}>{[0,1,2,3,4,5].map(v=><option key={v} value={v}>{v} detik</option>)}</select></label><span>Baris muncul sebelum vokal; jingga mengikuti timestamp.</span></div>
+              <>{DESKTOP&&desktopHost()&&<div className="flex gap-2 mb-2"><button className={"caption-cc "+(lyricsView==='karaoke'?'caption-active':'')} onClick={()=>setLyricsView('karaoke')}>Karaoke</button><button className={"caption-cc "+(lyricsView==='subtitle'?'caption-active':'')} onClick={()=>setLyricsView('subtitle')}>Smart Subtitle</button></div>}
+              {lyricsView==='subtitle'&&DESKTOP&&desktopHost()?<SmartSubtitlePanel key={currentTrack.id} track={currentTrack} settings={subtitleSettings} change={changeSubtitle} controller={smart} seek={handleSeek} update={fn=>updateSubtitleTrack(currentTrack.id,fn)}/>:<><div className='karaoke-options'><label><input type='checkbox' checked={captionOn} onChange={e=>setCaptionOn(e.target.checked)}/> Caption karaoke</label><label>Preview baris <select aria-label='Lead caption' value={captionLead} onChange={e=>setCaptionLead(Number(e.target.value))}>{[0,1,2,3,4,5].map(v=><option key={v} value={v}>{v} detik</option>)}</select></label><span>Baris muncul sebelum vokal; jingga mengikuti timestamp.</span></div>
               <LyricsPanel
                 track={currentTrack}
                 currentTime={currentTime}
@@ -1199,7 +1217,7 @@ export default function App() {
                 }
                 onAiLyricsAction={handleAiLyricsAction}
                 isAiBusy={isAiBusy}
-              /></>
+              /></>}</>
             )}
 
             {activeTab === 'engine' && (

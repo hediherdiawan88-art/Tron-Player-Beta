@@ -14,6 +14,8 @@ export interface LyricLine {
   words?: {time:number;text:string}[];
 }
 
+export interface SubtitleCue {id:string;start:number;end:number;text:string;translation?:string;}
+
 export interface MediaTrack {
   id: string;
   title: string;
@@ -33,6 +35,11 @@ export interface MediaTrack {
   isStreamUrl?: boolean;
   codecCache?: string;
   codecMode?: string;
+  subtitleSource?: string;
+  subtitleSize?: number;
+  subtitles?: SubtitleCue[];
+  subtitleCoverage?: number[];
+  subtitleBackend?: string;
 }
 
 export interface EqPreset {

@@ -69,7 +69,7 @@ internal static class LyricsService
             return Validate(await File.ReadAllTextAsync(output+".lrc",ct));
         }finally{try{Directory.Delete(dir,true);}catch{}}
     }
-    static string Secret(Form parent){
+    internal static string Secret(Form parent){
         using var dialog=new Form{Text="Gemini API key (hanya sesi ini)",Width=460,Height=158,StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false};
         var label=new Label{Text="API key Gemini (tidak disimpan):",AutoSize=true,Left=12,Top=12};
         var input=new TextBox{Left=12,Top=38,Width=420,UseSystemPasswordChar=true,MaxLength=300};

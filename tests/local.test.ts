@@ -39,3 +39,20 @@ const srt='1\r\n00:00:01,000 --> 00:00:03,000\r\nUji\r\n\r\n2\r\n00:00:04,000 --
 assert.equal(replaceLyricText(srt,0,'Benar'),'1\r\n00:00:01,000 --> 00:00:03,000\r\nBenar\r\n\r\n2\r\n00:00:04,000 --> 00:00:05,000\r\nLain');
 assert.equal(replaceLyricText('Satu\nDua',1,'Dua revisi'),'Satu\nDua revisi');
 console.log('LYRIC_INLINE_SOURCE_PRESERVATION_OK');
+
+import {chunkOrder,mergeChunk,activeSubtitle,subtitleStamp,exportSubtitle} from '../src/engine/smartSubtitle';
+const subTrack={id:'t',title:'Uji',artist:'Uji',album:'Uji',kind:'video' as const,duration:92,format:'MP4',src:''};
+const speechCues=[{id:'s0-0',start:1,end:3,text:'Tes dialog'},{id:'s0-1',start:4,end:5,text:'Baris lain'}];
+assert.deepEqual(chunkOrder(32,92,[1],false),[2,3]);
+assert.deepEqual(chunkOrder(62,92,[2],true),[3,0,1]);
+assert.deepEqual(chunkOrder(0,92,[0,1,2,3],false),[]);
+const savedSub=mergeChunk(subTrack,0,speechCues,'CPU');
+assert.deepEqual(savedSub.subtitleCoverage,[0]);
+const dup=mergeChunk(savedSub,1,[{id:'s1-0',start:2,end:3,text:'Tes dialog'}],'CPU');
+assert.equal(dup.subtitles?.length,2);
+assert.equal(activeSubtitle(speechCues,2)?.text,'Tes dialog');
+assert.equal(activeSubtitle(speechCues,3.5),undefined);
+assert.equal(subtitleStamp(3661.234),'01:01:01,234');
+assert.match(exportSubtitle([{...speechCues[0],translation:'Uji'}],'srt',true),/00:00:01,000 --> 00:00:03,000\nTes dialog\nUji/);
+assert.ok(exportSubtitle(speechCues,'vtt',false).startsWith('WEBVTT\n\n'));
+console.log('SMART_SUBTITLE_SCHEDULING_EXPORT_OK');

@@ -17,6 +17,7 @@ internal sealed class PlayerWindow:Form
     bool fullscreen,mini,switching,lyricsBusy,inTray;
     CancellationTokenSource? captionJob;
     CancellationTokenSource? codecJob;
+    CancellationTokenSource? subtitleJob;
     readonly NotifyIcon tray=new();
     Rectangle miniRestoreBounds; FormWindowState miniRestoreState,lastMainState=FormWindowState.Normal;
     readonly CancellationTokenSource lifetime=new();
@@ -40,7 +41,7 @@ internal sealed class PlayerWindow:Form
 
         Shown+=async (_,_)=>await Init();
         Resize+=(_,_)=>{if(switching||mini||fullscreen)return;if(WindowState==FormWindowState.Minimized&&web.CoreWebView2!=null) BeginInvoke(new Action(EnterMini));else if(WindowState!=FormWindowState.Minimized)lastMainState=WindowState;};
-        FormClosing+=(_,_)=>{lifetime.Cancel();captionJob?.Cancel();codecJob?.Cancel();tray.Visible=false;};
+        FormClosing+=(_,_)=>{lifetime.Cancel();captionJob?.Cancel();codecJob?.Cancel();subtitleJob?.Cancel();tray.Visible=false;};
         FormClosed+=(_,_)=>{tray.Dispose();menu.Dispose();};
     }
     async Task Init(){
@@ -65,8 +66,10 @@ internal sealed class PlayerWindow:Form
             core.NewWindowRequested+=(_,e)=>{e.Handled=true;};
             core.DownloadStarting+=(_,e)=>{
                 if(!e.DownloadOperation.Uri.StartsWith("blob:"+Origin+"/",StringComparison.Ordinal)){e.Cancel=true;return;}
-                using var save=new SaveFileDialog{Filter="Lirik LRC|*.lrc",FileName=Path.GetFileName(e.ResultFilePath),AddExtension=true,DefaultExt="lrc"};
-                if(!Path.GetExtension(e.ResultFilePath).Equals(".lrc",StringComparison.OrdinalIgnoreCase)||save.ShowDialog(this)!=DialogResult.OK)e.Cancel=true;
+                string ext=Path.GetExtension(e.ResultFilePath).ToLowerInvariant();
+                if(ext is not (".lrc" or ".srt" or ".vtt")){e.Cancel=true;return;}
+                using var save=new SaveFileDialog{Filter=ext.ToUpperInvariant().TrimStart('.')+"|*"+ext,FileName=Path.GetFileName(e.ResultFilePath),AddExtension=true,DefaultExt=ext.TrimStart('.')};
+                if(save.ShowDialog(this)!=DialogResult.OK)e.Cancel=true;
                 else{e.ResultFilePath=save.FileName;e.Handled=true;}
             };
             core.PermissionRequested+=(_,e)=>{e.State=CoreWebView2PermissionState.Deny;};
@@ -166,7 +169,7 @@ internal sealed class PlayerWindow:Form
     async Task PrepareCodec(CoreWebView2WebMessageReceivedEventArgs e,JsonElement root){
         if(!root.TryGetProperty("requestId",out var request)||!Guid.TryParse(request.GetString(),out var id))return;
         string requestId=id.ToString();
-        if(codecJob!=null){Send(new{requestId,error="Codec sedang menyiapkan media lain."});return;}
+        if(codecJob!=null||subtitleJob!=null){Send(new{requestId,error="Codec atau Smart Subtitle sedang bekerja. Hentikan subtitle sebelum impor codec."});return;}
         string? source=null;
         try{if(e.AdditionalObjects?.Count==1&&e.AdditionalObjects[0] is CoreWebView2File selected)source=selected.Path;}catch(System.Runtime.InteropServices.COMException){}catch(InvalidOperationException){}
         if(string.IsNullOrEmpty(source)||!File.Exists(source)){
@@ -196,6 +199,53 @@ internal sealed class PlayerWindow:Form
         catch(Exception ex){Send(new{requestId,error=ex.Message});}
         finally{codecJob=null;}
     }
+    void BindSubtitle(CoreWebView2WebMessageReceivedEventArgs e,JsonElement root,bool pick){
+        if(!root.TryGetProperty("requestId",out var req)||!Guid.TryParse(req.GetString(),out var request)||!root.TryGetProperty("sourceId",out var sourceId)||!Guid.TryParse(sourceId.GetString(),out var id))return;
+        string requestId=request.ToString();string? path=null;
+        try{
+            if(!pick){
+                try{if(e.AdditionalObjects?.Count==1&&e.AdditionalObjects[0] is CoreWebView2File selected)path=selected.Path;}catch(System.Runtime.InteropServices.COMException){}catch(InvalidOperationException){}
+            }else{
+                using var dlg=new OpenFileDialog{Title="Pilih kembali media lokal yang sama untuk Smart Subtitle",Filter="Media audio/video|*.mp4;*.mkv;*.mov;*.webm;*.avi;*.ts;*.mts;*.m2ts;*.wmv;*.flv;*.mp3;*.wav;*.m4a;*.flac;*.ogg|Semua berkas|*.*",RestoreDirectory=true,CheckFileExists=true};
+                if(dlg.ShowDialog(this)==DialogResult.OK)path=dlg.FileName;
+            }
+            if(string.IsNullOrEmpty(path)||!File.Exists(path)){Send(new{requestId,error="SOURCE_REQUIRED"});return;}
+            if(root.TryGetProperty("size",out var size)&&size.TryGetInt64(out long n)&&n>0&&new FileInfo(path).Length!=n){Send(new{requestId,error="Pilih ulang file yang sama dengan ukuran yang sama."});return;}
+            SmartSubtitleService.Bind(id,path);Send(new{requestId,ok=true});
+        }catch(Exception ex){Send(new{requestId,error=ex.Message});}
+    }
+    async Task HandleSubtitle(JsonElement root,bool translate){
+        if(!root.TryGetProperty("requestId",out var req)||!Guid.TryParse(req.GetString(),out var id))return;
+        string requestId=id.ToString();
+        if(subtitleJob!=null||lyricsBusy||codecJob!=null){Send(new{requestId,error="Mesin audio sedang bekerja. Coba kembali setelah selesai."});return;}
+        using var job=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        subtitleJob=job;job.CancelAfter(TimeSpan.FromMinutes(45));
+        var progress=new Progress<string>(stage=>Send(new{requestId,type="subtitle-progress",stage}));
+        void Report(string stage)=>((IProgress<string>)progress).Report(stage);
+        string Str(string key,string fallback="")=>root.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??fallback:fallback;
+        try{
+            if(translate){
+                if(!root.TryGetProperty("cues",out var cues)||cues.ValueKind!=JsonValueKind.Array||cues.GetArrayLength()>2500)throw new ArgumentException("Caption tidak valid.");
+                var input=JsonSerializer.Deserialize<List<SubtitleCue>>(cues.GetRawText())??new();
+                if(input.Any(c=>string.IsNullOrWhiteSpace(c.id)||c.id.Length>40||string.IsNullOrWhiteSpace(c.text)||c.text.Length>800))throw new ArgumentException("Caption tidak valid.");
+                var translations=await SmartSubtitleService.Translate(this,input,Report,job.Token);
+                Send(new{requestId,translations});return;
+            }
+            Guid? sourceId=Guid.TryParse(Str("sourceId"),out var sourceGuid)?sourceGuid:null;
+            string? source=SmartSubtitleService.Resolve(sourceId,Str("codecCache"));
+            if(source==null){Send(new{requestId,error="SOURCE_REQUIRED"});return;}
+            string model=Str("model","small"),language=Str("language","auto");
+            if(!root.TryGetProperty("chunk",out var num)||!num.TryGetInt32(out int chunk)||!root.TryGetProperty("duration",out var dur)||!dur.TryGetDouble(out double duration))throw new ArgumentException("Waktu media tidak valid.");
+            _=SubtitleTiming.Window(chunk,duration);
+            string download=SmartSubtitleService.DownloadSummary(model);
+            if(download!=""&&MessageBox.Show(this,download,"Tron Smart Subtitle",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes){Send(new{requestId,error="Unduhan model dibatalkan."});return;}
+            bool gpu=root.TryGetProperty("gpu",out var dev)&&dev.ValueKind==JsonValueKind.True;
+            var result=await SmartSubtitleService.Generate(source,chunk,duration,model,language,gpu,Report,job.Token);
+            Send(new{requestId,cues=result.cues,backend=result.backend,chunk});
+        }catch(OperationCanceledException){Send(new{requestId,error="Subtitle dibatalkan."});}
+        catch(Exception ex){Send(new{requestId,error=ex.Message});}
+        finally{subtitleJob=null;}
+    }
     async Task HandleMessage(CoreWebView2WebMessageReceivedEventArgs e){
         if(!Uri.TryCreate(e.Source,UriKind.Absolute,out var origin)||origin.GetLeftPart(UriPartial.Authority)!=Origin)return;
         try{
@@ -213,12 +263,23 @@ internal sealed class PlayerWindow:Form
                 case "codec-clear":codecJob?.Cancel();CodecService.Clear();return;
                 case "codec-prepare":
                     await PrepareCodec(e,root);return;
+                case "subtitle-bind":
+                case "subtitle-pick":
+                    BindSubtitle(e,root,command.GetString()=="subtitle-pick");return;
+                case "subtitle-remove":
+                    if(root.TryGetProperty("sourceId",out var sourceId)&&Guid.TryParse(sourceId.GetString(),out var sid))SmartSubtitleService.Remove(sid);
+                    return;
+                case "subtitle-clear":subtitleJob?.Cancel();SmartSubtitleService.Clear();return;
+                case "subtitle-cancel":subtitleJob?.Cancel();return;
+                case "subtitle-chunk":
+                case "subtitle-translate":
+                    await HandleSubtitle(root,command.GetString()=="subtitle-translate");return;
                 case "close":Close();return;
                 case "lyrics-online":
                 case "lyrics-offline":
                     if(!root.TryGetProperty("requestId",out var idValue)||!Guid.TryParse(idValue.GetString(),out var requestId))return;
                     string id=requestId.ToString();
-                    if(lyricsBusy){Send(new{requestId=id,error="Transkripsi lain sedang berlangsung."});return;}
+                    if(lyricsBusy||subtitleJob!=null){Send(new{requestId=id,error="Transkripsi lain sedang berlangsung. Hentikan Smart Subtitle lebih dahulu."});return;}
                     lyricsBusy=true;
                     using(var job=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token)){
                         captionJob=job;job.CancelAfter(TimeSpan.FromHours(2.75));
