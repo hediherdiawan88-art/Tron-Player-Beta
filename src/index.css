@@ -231,3 +231,12 @@ input[type="range"].tron-eq-vertical {
 @media(max-height:700px){.pearl-app header{height:48px;gap:10px;padding-inline:12px}.pearl-app header nav button{padding:6px 11px;font-size:12px}.pearl-app header>button:first-child{font-size:14px}.pearl-app footer{padding-top:4px;padding-bottom:5px}.pearl-app footer>div:first-child{margin-bottom:3px}.audio-hero .pt-1{padding-top:0}.audio-hero button{padding:5px 8px}.audio-caption-slot{max-height:46px}.player-ai-summary{display:none}.graph-toolbar button{padding:3px 6px}}
 @media(max-width:800px){.audio-hero{grid-template-columns:clamp(87px,21vh,140px) minmax(0,1fr)}.pearl-app header{gap:4px}.pearl-app header .pearl-mini-button{padding:6px}.pearl-app header>button:first-child{font-size:13px}}
 @media(max-height:460px){.audio-hero{grid-template-columns:84px minmax(0,1fr)}.audio-hero h1{font-size:17px}.audio-details{gap:3px}.audio-caption-slot{max-height:36px}.audio-hero .text-base{display:none}.video-meta h1{font-size:13px}.video-meta .text-sm{display:none}.video-spectrum{flex-basis:26px}}
+
+/* 0.3.1: edit directly in live lyric lists; the full editor controls stay above the textarea. */
+.lyric-edit-hint {font-size:11px;color:#785442;line-height:1.35;padding:4px 6px;}
+.lyric-inline-row{display:flex;align-items:center;gap:12px;min-width:0;background:linear-gradient(140deg,#fff,#f3f0eb);border:1px solid #d68d5a;border-radius:18px;padding:7px 10px;box-shadow:0 3px 12px #d6926040;}
+.lyric-inline-input{width:100%;min-width:0;font-size:15px;font-weight:550;line-height:1.45;padding:8px 10px;background:#fff;border:1px solid #dfd5cc;border-radius:12px;color:#262b35;outline:0;}
+.lyric-inline-input:focus{border-color:#d66b38;box-shadow:0 0 0 2px #f1b18c80!important;}
+.lyric-save-bar{position:sticky;top:0;z-index:25;display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:8px 10px;border:1px solid #fff;border-radius:17px;background:rgba(245,246,248,.97);box-shadow:0 5px 15px #666f801c;backdrop-filter:blur(10px);}
+.lyric-save-bar .pearl-pill{padding:7px 11px;font-size:12px;}
+.lyric-full-editor{height:clamp(120px,43vh,370px);resize:vertical;}

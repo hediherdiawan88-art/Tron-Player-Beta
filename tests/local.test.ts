@@ -27,3 +27,15 @@ assert.equal(karaokeFrame(cues,2.4,0,2).active?.text,'uji kata');
 assert.equal(karaokeFrame(cues,4,0,2).upcoming?.text,'baris kedua');
 assert.equal(karaokeFrame(cues,4,1,1).upcoming,null);
 console.log('KARAOKE_TIMING_OK');
+
+import {replaceLyricText} from '../src/engine/lyricEdit';
+const sample='[ti:Uji]\r\n[00:01.00]<00:01.00>Teks <00:02.00>awal\r\n[00:04.00]Lain\r\n';
+assert.equal(replaceLyricText(sample,0,'Teks revisi'),'[ti:Uji]\r\n[00:01.00]Teks revisi\r\n[00:04.00]Lain\r\n');
+const duplicate='[00:08.00][00:02.00]Bersama\n[00:03.00]Tengah';
+const dupResult=replaceLyricText(duplicate,0,'Koreksi');
+assert.deepEqual(parseLyrics(dupResult).map(x=>[x.time,x.text]),[[2,'Koreksi'],[3,'Tengah'],[8,'Bersama']]);
+assert.equal(replaceLyricText(duplicate,0,''),duplicate);
+const srt='1\r\n00:00:01,000 --> 00:00:03,000\r\nUji\r\n\r\n2\r\n00:00:04,000 --> 00:00:05,000\r\nLain';
+assert.equal(replaceLyricText(srt,0,'Benar'),'1\r\n00:00:01,000 --> 00:00:03,000\r\nBenar\r\n\r\n2\r\n00:00:04,000 --> 00:00:05,000\r\nLain');
+assert.equal(replaceLyricText('Satu\nDua',1,'Dua revisi'),'Satu\nDua revisi');
+console.log('LYRIC_INLINE_SOURCE_PRESERVATION_OK');

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, Languages, Minus, Plus, Sparkles, Upload, Download } from 'lucide-react';
 import { findActiveLyricIndex, formatTime, parseLyrics } from '../engine/lyricsParser';
+import { replaceLyricText } from '../engine/lyricEdit';
 import { DESKTOP } from '../engine/localEnhance';
 import type { MediaTrack } from '../types/media';
 
@@ -29,6 +30,11 @@ export function LyricsPanel({
 }: LyricsPanelProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(track.lrcText || '');
+  const [inline,setInline]=useState<{index:number;value:string}|null>(null);
+  const [notice,setNotice]=useState('');
+  const inlineRef=useRef<{index:number;value:string;raw:string;trackId:string}|null>(null);
+  const seekTimer=useRef<number|null>(null);
+  const followPausedUntil=useRef(0);
   const [targetLang, setTargetLang] = useState('Bahasa Indonesia');
   const activeRef = useRef<HTMLButtonElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -36,7 +42,11 @@ export function LyricsPanel({
   useEffect(() => {
     setDraft(track.lrcText || '');
     setEditing(false);
+    inlineRef.current=null;setInline(null);
+    if(seekTimer.current!==null){window.clearTimeout(seekTimer.current);seekTimer.current=null;}
   }, [track.id, track.lrcText]);
+  useEffect(()=>()=>{if(seekTimer.current!==null)window.clearTimeout(seekTimer.current);},[]);
+  useEffect(()=>setNotice(''),[track.id]);
 
   const lines = useMemo(() => parseLyrics(track.lrcText || ''), [track.lrcText]);
   const activeIdx = useMemo(
@@ -45,11 +55,47 @@ export function LyricsPanel({
   );
 
   useEffect(() => {
-    if (!editing && activeRef.current) {
+    if (!editing && !inlineRef.current && Date.now()>=followPausedUntil.current && activeRef.current) {
       activeRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   }, [activeIdx, editing]);
 
+  function clearSeek(){if(seekTimer.current!==null){window.clearTimeout(seekTimer.current);seekTimer.current=null;}}
+  function seekRow(event:React.MouseEvent,time:number){
+    clearSeek();followPausedUntil.current=Date.now()+1500;
+    if(event.detail===0){onSeek(Math.max(0,time+offsetSec));return;}
+    if(event.detail===1)seekTimer.current=window.setTimeout(()=>{seekTimer.current=null;onSeek(Math.max(0,time+offsetSec));},450);
+  }
+  function beginInline(index:number){
+    if(isAiBusy||editing)return;
+    clearSeek();const line=lines[index];if(!line)return;
+    inlineRef.current={index,value:line.text,raw:track.lrcText||'',trackId:track.id};
+    setInline({index,value:line.text});setNotice('');
+  }
+  function finishInline(save:boolean){
+    const edit=inlineRef.current;
+    if(!edit)return;
+    inlineRef.current=null;setInline(null);followPausedUntil.current=Date.now()+4000;
+    if(!save){setNotice('Perubahan dibatalkan.');return;}
+    if(edit.trackId!==track.id||edit.raw!==(track.lrcText||'')){setNotice('Lirik telah berubah. Silakan edit ulang.');return;}
+    const next=replaceLyricText(edit.raw,edit.index,edit.value);
+    if(next===edit.raw){setNotice(edit.value.trim()?'Tidak ada perubahan.':'Baris kosong tidak disimpan.');return;}
+    onSaveLyrics(next);setNotice('✓ Baris diperbarui; tersimpan bersama playlist.');
+  }
+  function inlineEditor(index:number,withTime:boolean){
+    const line=lines[index];
+    if(!line||inline?.index!==index)return null;
+    return <div key={`edit-${index}`} className="lyric-inline-row">
+      {withTime&&<span className="font-mono-tabular text-xs shrink-0 w-12 text-[#D65C26]">{formatTime(line.time+offsetSec)}</span>}
+      <input aria-label={`Edit baris lirik ${index+1}`} className="lyric-inline-input" value={inline.value}
+        autoFocus spellCheck={false} onFocus={e=>e.currentTarget.select()}
+        onChange={e=>{const value=e.target.value;if(inlineRef.current)inlineRef.current.value=value;setInline({index,value});}}
+        onBlur={()=>finishInline(true)}
+        onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();finishInline(true);}else if(e.key==='Escape'){e.preventDefault();finishInline(false);}}}/>
+    </div>;
+  }
+  function saveDraft(){onSaveLyrics(draft);setEditing(false);setNotice('✓ Lirik diperbarui; tersimpan bersama playlist.');}
+  function openEditor(){clearSeek();setDraft(track.lrcText||'');setEditing(true);setNotice('');}
   const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -89,7 +135,8 @@ export function LyricsPanel({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto tron-scroll py-4 space-y-2.5 pr-1">
+        <div className="lyric-edit-hint" role="status">{notice||'Klik 2× untuk edit · klik luar untuk simpan'}</div>
+        <div className="flex-1 overflow-y-auto tron-scroll py-4 space-y-2.5 pr-1" onWheel={()=>{followPausedUntil.current=Date.now()+4000;}}>
           {lines.length === 0 ? (
             <div className="text-center py-10 space-y-3">
               <p className="text-sm text-[#58616F]">Belum ada lirik untuk media ini.</p>
@@ -107,12 +154,15 @@ export function LyricsPanel({
             lines.map((line, i) => {
               const isActive = i === activeIdx;
               const isPast = i < activeIdx;
+              if(inline?.index===i)return inlineEditor(i,false);
               return (
                 <button
                   key={`${line.time}-${i}`}
                   ref={isActive ? activeRef : null}
                   type="button"
-                  onClick={() => onSeek(Math.max(0, line.time + offsetSec))}
+                  onClick={e=>seekRow(e,line.time)}
+                  onDoubleClick={e=>{e.preventDefault();clearSeek();beginInline(i);}}
+                  title="Klik untuk putar dari baris ini · dobel klik untuk edit"
                   className={`w-full text-left py-1 px-2 rounded-lg transition-all duration-200 cursor-pointer ${
                     isActive
                       ? 'text-[#262B35] font-semibold text-base bg-white/80'
@@ -139,7 +189,7 @@ export function LyricsPanel({
             Lirik Tersinkronisasi Real-Time
           </h2>
           <p className="text-sm text-[#58616F] mt-0.5">
-            Klik baris mana saja untuk melompat ke waktu tersebut. Mendukung format .lrc, .srt, dan .vtt.
+            Klik sekali untuk melompat waktu. Dobel klik untuk mengedit; klik di luar atau Enter untuk menyimpan, Esc untuk batal.
           </p>
         </div>
 
@@ -185,11 +235,12 @@ export function LyricsPanel({
 
           <button
             type="button"
-            onClick={() => setEditing((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-[#E5E9EE] border border-black/10 text-[#353B46] hover:border-black/25 cursor-pointer whitespace-nowrap"
+            onClick={editing?saveDraft:openEditor}
+            disabled={isAiBusy}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium cursor-pointer whitespace-nowrap ${editing?'pearl-primary bg-[#D65C26] text-white':'bg-[#E5E9EE] border border-black/10 text-[#353B46] hover:border-black/25'}`}
           >
             <FileText className="w-3.5 h-3.5" />
-            {editing ? 'Tutup Editor' : 'Edit Lirik'}
+            {editing ? 'Simpan Lirik' : 'Edit Lirik'}
           </button>
         </div>
       </div>
@@ -246,37 +297,27 @@ export function LyricsPanel({
         <button className="pearl-pill" disabled={!track.lrcText} onClick={()=>{const url=URL.createObjectURL(new Blob([track.lrcText||''],{type:'text/plain'}));const a=document.createElement('a');a.href=url;a.download=(track.title.replace(/[<>:"/\|?*]/g,'_')||'lyrics')+'.lrc';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}><Download size={14}/> Ekspor LRC</button>
         <span>Offline: Whisper lokal (pilih audio aktif), impor/edit/sinkronkan teks. Online: file pilihan Anda, API key dan izin upload. Hasil berupa draf.</span>
       </div>}
+      <div className="lyric-edit-hint" role="status">{notice||'Dobel klik baris untuk koreksi langsung. Timestamp baris tidak berubah.'}</div>
       {editing ? (
-        <div className="space-y-3">
+        <div className="space-y-2">
+          <div className="lyric-save-bar">
+            <span className="text-xs text-[#58616F] mr-auto">Editor · Ctrl+S untuk simpan</span>
+            <button type="button" className="pearl-pill" onClick={()=>{const c=Math.max(0,currentTime-offsetSec);const cs=Math.round(c*100);const stamp='['+String(Math.floor(cs/6000)).padStart(2,'0')+':'+String(Math.floor((cs%6000)/100)).padStart(2,'0')+'.'+String(cs%100).padStart(2,'0')+'] ';setDraft(d=>d+(d.endsWith('\n')||!d?'':'\n')+stamp);}}>+ Timestamp</button>
+            <button type="button" onClick={()=>{setDraft(track.lrcText||'');setEditing(false);setNotice('Perubahan dibatalkan.');}} className="pearl-pill">Batal</button>
+            <button type="button" aria-label="Simpan editor lirik" onClick={saveDraft} className="pearl-pill pearl-primary">Simpan Lirik</button>
+          </div>
           <textarea
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={e=>setDraft(e.target.value)}
+            onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();saveDraft();}}}
+            spellCheck={false}
+            aria-label="Editor lirik lengkap"
             placeholder="[00:02.00] Contoh baris lirik pertama&#10;[00:06.50] Baris berikutnya"
-            className="w-full h-80 bg-[#F2F4F7] border border-black/[0.08] rounded-xl p-4 font-mono text-sm text-[#353B46] leading-relaxed focus:outline-none focus:border-[#D65C26]"
+            className="lyric-full-editor w-full bg-[#F2F4F7] border border-black/[0.08] rounded-xl p-4 font-mono text-sm text-[#353B46] leading-relaxed focus:outline-none focus:border-[#D65C26]"
           />
-          <div className="flex justify-end gap-2">
-            <button type="button" className="pearl-pill" onClick={()=>{const c=Math.max(0,currentTime-offsetSec);const sec=(c%60).toFixed(2).padStart(5,'0');const stamp='['+String(Math.floor(c/60)).padStart(2,'0')+':'+sec+'] ';setDraft(d=>d+(d.endsWith('\n')||!d?'':'\n')+stamp);}}>+ Timestamp sekarang</button>
-            <button
-              type="button"
-              onClick={() => setEditing(false)}
-              className="px-4 py-2 rounded-lg text-xs font-medium text-[#535B69] hover:text-[#262B35] cursor-pointer"
-            >
-              Batal
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onSaveLyrics(draft);
-                setEditing(false);
-              }}
-              className="px-4 py-2 rounded-lg text-xs font-medium pearl-primary bg-[#D65C26] text-white hover:bg-[#F4A66B] cursor-pointer"
-            >
-              Simpan Lirik
-            </button>
-          </div>
         </div>
       ) : (
-        <div className="bg-[#F2F4F7] border border-black/[0.08] rounded-xl p-6 max-h-[420px] overflow-y-auto tron-scroll space-y-2">
+        <div className="bg-[#F2F4F7] border border-black/[0.08] rounded-xl p-6 max-h-[420px] overflow-y-auto tron-scroll space-y-2" onWheel={()=>{followPausedUntil.current=Date.now()+4000;}}>
           {lines.length === 0 ? (
             <div className="py-16 text-center space-y-3">
               <p className="text-[#58616F]">Belum ada lirik yang dimuat untuk "{track.title}".</p>
@@ -288,12 +329,15 @@ export function LyricsPanel({
             lines.map((line, idx) => {
               const isActive = idx === activeIdx;
               const isPast = idx < activeIdx;
+              if(inline?.index===idx)return inlineEditor(idx,true);
               return (
                 <button
                   key={`${line.time}-${idx}`}
                   ref={isActive ? activeRef : null}
                   type="button"
-                  onClick={() => onSeek(Math.max(0, line.time + offsetSec))}
+                  onClick={e=>seekRow(e,line.time)}
+                  onDoubleClick={e=>{e.preventDefault();clearSeek();beginInline(idx);}}
+                  title="Klik untuk putar dari baris ini · dobel klik untuk edit"
                   className={`w-full flex items-baseline gap-4 text-left px-3 py-2.5 rounded-lg transition-all duration-200 cursor-pointer ${
                     isActive
                       ? 'bg-white/80 text-[#262B35]'
