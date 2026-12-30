@@ -21,9 +21,10 @@ import { LyricsPanel } from './components/LyricsPanel';
 import { PlaylistSidebar } from './components/PlaylistSidebar';
 import { UrlModal } from './components/UrlModal';
 import { VideoStage } from './components/VideoStage';
-import { Splash, OrbitDisc, MiniPlayer, MiniButton } from './components/PearlStudio';
+import { Splash, OrbitDisc, MiniPlayer, MiniButton, TrayButton } from './components/PearlStudio';
 import { storeFile, removeFile, removeAllFiles, savePlaylist, restorePlaylist } from './engine/playlistStore';
-import { desktopHost, transcribe } from './engine/nativeBridge';
+import { KaraokeCaption } from './components/KaraokeCaption';
+import { desktopHost, transcribe, hostCommand } from './engine/nativeBridge';
 import { VisualizerCanvas } from './components/VisualizerCanvas';
 import { audioEngine } from './engine/audioEngine';
 import { DESKTOP,localEnhance,localFormatLyrics } from './engine/localEnhance';
@@ -88,6 +89,10 @@ export default function App() {
   const [splash,setSplash]=useState(true);
   const dismissSplash=useCallback(()=>setSplash(false),[]);
   const [mini,setMini]=useState(false);
+  const [inTray,setInTray]=useState(false);
+  const [captionOn,setCaptionOn]=useState(()=>loadJson("tron_caption_on_v1",true));
+  const [captionLead,setCaptionLead]=useState(()=>Math.max(0,Math.min(5,loadJson("tron_caption_lead_v1",2))));
+  const [captionStage,setCaptionStage]=useState("");
   const [playlistReady,setPlaylistReady]=useState(false);
   const persistSafe=useRef(true);
   const [playlistNotice,setPlaylistNotice]=useState('Memuat pustaka…');
@@ -169,9 +174,10 @@ export default function App() {
   },[tracks,currentTrackId,playlistReady]);
   useEffect(()=>{
     const host=desktopHost();if(!host)return;
-    const cb=(e:MessageEvent)=>{if(e.data?.type==='mini')setMini(Boolean(e.data.active));};
+    const cb=(e:MessageEvent)=>{if(e.data?.type==='mini'){setMini(Boolean(e.data.active));setInTray(Boolean(e.data.tray));}};
     host.addEventListener('message',cb);return()=>host.removeEventListener('message',cb);
   },[]);
+  useEffect(()=>{try{localStorage.setItem("tron_caption_on_v1",JSON.stringify(captionOn));localStorage.setItem("tron_caption_lead_v1",JSON.stringify(captionLead));}catch{}},[captionOn,captionLead]);
   const cycleVisualizer=useCallback(()=>setVisualizerMode(old=>VISUALIZER_MODES[(VISUALIZER_MODES.findIndex(m=>m.id===old)+1)%VISUALIZER_MODES.length].id),[]);
   // Persist user preferences
   useEffect(() => {
@@ -384,6 +390,17 @@ export default function App() {
       setIsPlaying(false);
     }
   }, [getActiveMediaEl, currentTrack, dsp, capabilities, showToast]);
+
+  useEffect(()=>{
+    const host=desktopHost();if(!host)return;
+    const cb=(e:MessageEvent)=>{
+      if(e.data?.type!=="transport")return;
+      if(e.data.action==="toggle")togglePlay();
+      else if(e.data.action==="next")handleNext();
+      else if(e.data.action==="prev")handlePrev();
+    };
+    host.addEventListener('message',cb);return()=>host.removeEventListener('message',cb);
+  },[togglePlay,handleNext,handlePrev]);
 
   const handleSeek = useCallback(
     (time: number) => {
@@ -628,10 +645,12 @@ export default function App() {
       try {
         if(DESKTOP){
           if(mode==='transcribe_online'||mode==='transcribe_offline'||mode==='generate_sync'){
-            const lrc=await transcribe(mode==='transcribe_online'?'online':'offline');
+            setCaptionStage('Menyiapkan caption…');
+            const lrc=await transcribe(mode==='transcribe_online'?'online':'offline',currentTrack.title,setCaptionStage);
             if(!lrc.trim())throw Error('Tidak ada teks vokal yang terdeteksi.');
             setTracks(prev=>prev.map(t=>t.id===currentTrack.id?{...t,lrcText:lrc}:t));
-            showToast('Draf transkripsi tersedia. Periksa teks dan waktu, lalu koreksi bila perlu.');return;
+            setCaptionOn(true);
+            showToast('Caption tersimpan. Periksa ketepatan teks dan waktu di tab Lirik.');return;
           }
           if(mode!=='format_lrc') throw Error('Terjemahan offline belum tersedia. Gunakan teks dari file lirik.');
           const lrc=localFormatLyrics(currentTrack.lrcText||'',duration||currentTrack.duration);
@@ -666,7 +685,7 @@ export default function App() {
         const msg = error instanceof Error ? error.message : 'Terjadi kesalahan pada AI lirik.';
         showToast(msg, 'error');
       } finally {
-        setIsAiBusy(false);
+        setIsAiBusy(false);setCaptionStage("");
       }
     },
     [currentTrack, isAiBusy, duration, showToast]
@@ -785,6 +804,9 @@ export default function App() {
   );
   const activeLyricText = activeLyricIdx >= 0 ? currentLyrics[activeLyricIdx]?.text : null;
 
+  const captionControl=(
+    <button type="button" className={"caption-cc "+(captionOn&&currentLyrics.length?"caption-active":"")} title={currentLyrics.length?"Aktif/nonaktifkan caption karaoke":"Buat caption otomatis di tab Lirik"} aria-label="Caption karaoke" onClick={()=>{if(currentLyrics.length)setCaptionOn(v=>!v);else setActiveTab('lyrics');}}>CC</button>
+  );
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   return (
@@ -841,7 +863,7 @@ export default function App() {
       />
 
       {splash&&!mini&&<Splash onDone={dismissSplash}/>}
-      {mini&&<MiniPlayer track={currentTrack} playing={isPlaying} onToggle={togglePlay} onNext={handleNext} mode={visualizerMode} onCycle={cycleVisualizer}/>}
+      {mini&&!inTray&&<MiniPlayer track={currentTrack} playing={isPlaying} onToggle={togglePlay} onPrev={handlePrev} onNext={handleNext} mode={visualizerMode} onCycle={cycleVisualizer}/>}
       <div className="pearl-dashboard contents">
       {/* Top Bar — Strict 3-Zone Contract */}
       <header className="h-16 shrink-0 flex items-center justify-between gap-8 px-5 sm:px-7 border-b border-black/[0.08] bg-[#E6E9EE]">
@@ -884,7 +906,7 @@ export default function App() {
         </nav>
 
         {/* Zone 3: 1 primary CTA */}
-        <div className='flex items-center gap-2'>{DESKTOP&&desktopHost()&&<MiniButton/>}
+        <div className='flex items-center gap-2'>{DESKTOP&&desktopHost()&&<><MiniButton/><TrayButton/></>}<button type='button' className='pearl-mini-button hidden md:inline-flex lg:hidden' aria-label='Buka playlist' title='Playlist' onClick={()=>setMobileDrawerOpen(true)}><ListMusic size={16}/></button>
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
@@ -925,16 +947,17 @@ export default function App() {
         </button>
       </div>
 
+      {captionStage&&<div className="caption-task"><span>{captionStage}</span><button type="button" onClick={()=>hostCommand("lyrics-cancel")}>Batalkan</button></div>}
       {/* Main Content Workspace */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_330px] xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_330px] xl:grid-cols-[minmax(0,1fr)_360px] pearl-workspace">
         {/* Left Primary Stage */}
-        <main className="overflow-y-auto tron-scroll px-5 sm:px-7 py-6">
-          <div className="max-w-5xl mx-auto">
+        <main className={activeTab==='player'?"player-fit tron-scroll":"overflow-y-auto tron-scroll px-5 sm:px-7 py-6"}>
+          <div className="max-w-5xl mx-auto pearl-content">
             {currentTrack && (
-              <div className={activeTab==='player'?'space-y-6':'hidden'}>
+              <div className={activeTab==='player'?'player-visible':'hidden'}>
                 {/* Video Stage OR Audio Studio Stage */}
                 {currentTrack.kind === 'video' ? (
-                  <div ref={stageContainerRef} className="space-y-4">
+                  <div ref={stageContainerRef} className="video-fit">
                     <VideoStage
                       track={currentTrack}
                       isPlaying={isPlaying}
@@ -948,11 +971,12 @@ export default function App() {
                       onShaderChange={(patch) => setShader((prev) => ({ ...prev, ...patch }))}
                       onToggleFullscreen={handleToggleFullscreen}
                       onTogglePip={handleTogglePip}
+                      caption={captionOn?<KaraokeCaption lines={currentLyrics} time={currentTime} offset={lyricOffset} lead={captionLead} video/>:null}
                     />
 
                     {/* Below video metadata + quick actions */}
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                      <div className="min-w-0">
+                    <div className="video-meta">
+                      <div className="min-w-0 flex-1">
                         <h1 className="font-display text-2xl font-semibold text-[#262B35] tracking-tight truncate">
                           {currentTrack.title}
                         </h1>
@@ -965,7 +989,8 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
+                        {captionControl}
                         <button
                           type="button"
                           onClick={handleAiAutoEnhance}
@@ -979,7 +1004,7 @@ export default function App() {
                     </div>
 
                     {/* Compact spectrum strip below video */}
-                    <div className="h-24 bg-[#F2F4F7] border border-black/[0.08] rounded-xl p-3 overflow-hidden cursor-pointer" role="button" tabIndex={0} aria-label="Ganti visualizer" onClick={cycleVisualizer} onKeyDown={e=>{if(e.key==="Enter")cycleVisualizer();}}>
+                    <div className="video-spectrum bg-[#F2F4F7] border border-black/[0.08] rounded-xl overflow-hidden cursor-pointer" role="button" tabIndex={0} aria-label="Ganti visualizer" onClick={cycleVisualizer} onKeyDown={e=>{if(e.key==="Enter")cycleVisualizer();}}>
                       <VisualizerCanvas
                         mode={visualizerMode}
                         isPlaying={isPlaying}
@@ -991,11 +1016,11 @@ export default function App() {
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-6">
+                  <div className="audio-fit">
                     {/* Audio Hero Split */}
-                    <div className="grid grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)] gap-6 items-center">
+                    <div className="audio-hero">
                       <OrbitDisc track={currentTrack} playing={isPlaying&&!mini}/>
-                      <div className="min-w-0 space-y-4">
+                      <div className="min-w-0 audio-details">
                         <div className="space-y-1.5">
                           <div className="text-xs text-[#58616F]">
                             {currentTrack.album} · {currentTrack.format}
@@ -1006,18 +1031,11 @@ export default function App() {
                           <p className="text-base text-[#535B69]">{currentTrack.artist}</p>
                         </div>
 
-                        {/* Live lyric preview line */}
-                        <div className="min-h-[44px] flex items-center">
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('lyrics')}
-                            className="text-left text-sm sm:text-base text-[#D65C26] hover:text-[#F4A66B] transition-colors cursor-pointer"
-                          >
-                            {activeLyricText || (currentLyrics.length > 0 ? currentLyrics[0].text : 'Klik untuk menambahkan lirik real-time')}
-                          </button>
+                        <div className="audio-caption-slot" onDoubleClick={()=>setActiveTab('lyrics')}>
+                          {captionOn&&currentLyrics.length?<KaraokeCaption lines={currentLyrics} time={currentTime} offset={lyricOffset} lead={captionLead}/>:<button type="button" className="text-xs text-[#D65C26]" onClick={()=>setActiveTab('lyrics')}>{currentLyrics.length?'Caption nonaktif':'Buat caption otomatis · Offline / Online'}</button>}
                         </div>
-
                         <div className="flex flex-wrap items-center gap-2 pt-1">
+                          {captionControl}
                           <button
                             type="button"
                             onClick={handleAiAutoEnhance}
@@ -1046,8 +1064,8 @@ export default function App() {
                     </div>
 
                     {/* Dominant Visualizer Stage */}
-                    <div className="bg-[#F2F4F7] border border-black/[0.08] rounded-xl p-5 space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="audio-graph bg-[#F2F4F7] border border-black/[0.08] rounded-xl">
+                      <div className="graph-toolbar flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-medium text-[#58616F]">
                           {isPlaying?"Visualizer Audio Real-Time":"Visualizer · Siaga"} · klik grafik untuk mengganti
                         </span>
@@ -1069,7 +1087,7 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="h-56 sm:h-64 w-full cursor-pointer" role="button" tabIndex={0} aria-label="Ganti visualizer" onClick={cycleVisualizer} onKeyDown={e=>{if(e.key==="Enter")cycleVisualizer();}}>
+                      <div className="graph-canvas w-full cursor-pointer" role="button" tabIndex={0} aria-label="Ganti visualizer" onClick={cycleVisualizer} onKeyDown={e=>{if(e.key==="Enter")cycleVisualizer();}}>
                         <VisualizerCanvas
                           mode={visualizerMode}
                           isPlaying={isPlaying}
@@ -1083,7 +1101,7 @@ export default function App() {
 
                     {/* AI Summary inline note (only after user runs AI) */}
                     {aiSummary && (
-                      <div className="flex flex-wrap items-baseline gap-2 text-sm text-[#535B69] border-t border-black/[0.08] mt-2 pt-4">
+                      <div className="player-ai-summary flex flex-wrap items-baseline gap-2 text-xs text-[#535B69]">
                         <span className="font-medium text-[#D65C26] shrink-0">{aiSummary.profileName}</span>
                         <span aria-hidden="true" className="text-[#697380]">·</span>
                         <span className="text-[#58616F]">{aiSummary.summary}</span>
@@ -1141,6 +1159,7 @@ export default function App() {
             )}
 
             {activeTab === 'lyrics' && currentTrack && (
+              <><div className='karaoke-options'><label><input type='checkbox' checked={captionOn} onChange={e=>setCaptionOn(e.target.checked)}/> Caption karaoke</label><label>Preview baris <select aria-label='Lead caption' value={captionLead} onChange={e=>setCaptionLead(Number(e.target.value))}>{[0,1,2,3,4,5].map(v=><option key={v} value={v}>{v} detik</option>)}</select></label><span>Baris muncul sebelum vokal; jingga mengikuti timestamp.</span></div>
               <LyricsPanel
                 track={currentTrack}
                 currentTime={currentTime}
@@ -1154,7 +1173,7 @@ export default function App() {
                 }
                 onAiLyricsAction={handleAiLyricsAction}
                 isAiBusy={isAiBusy}
-              />
+              /></>
             )}
 
             {activeTab === 'engine' && (

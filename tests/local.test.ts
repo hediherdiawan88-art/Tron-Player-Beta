@@ -13,3 +13,17 @@ assert.ok(!result.summary.includes('WebNN NPU (hasil'));
 assert.equal(result.recommendedEngine,'auto');
 assert.equal(resolveActivePipeline('eco',null).targetFpsCap,30);
 console.log('LOCAL_DSP_TESTS_OK');
+
+// Smart Karaoke timing must not highlight future words prematurely.
+import { parseLyrics } from '../src/engine/lyricsParser';
+import { karaokeFrame } from '../src/engine/karaoke';
+const cues=parseLyrics('[00:02.00]<00:02.00>uji <00:03.00>kata\n[00:05.00]baris kedua\n[68:54.20]penutup');
+assert.equal(cues[0].text,'uji kata');
+assert.equal(cues[0].words?.[1].time,3);
+assert.equal(cues[2].time,4134.2);
+assert.equal(karaokeFrame(cues,0.1,0,2).upcoming?.text,'uji kata');
+assert.equal(karaokeFrame(cues,0.1,0,2).active,null);
+assert.equal(karaokeFrame(cues,2.4,0,2).active?.text,'uji kata');
+assert.equal(karaokeFrame(cues,4,0,2).upcoming?.text,'baris kedua');
+assert.equal(karaokeFrame(cues,4,1,1).upcoming,null);
+console.log('KARAOKE_TIMING_OK');

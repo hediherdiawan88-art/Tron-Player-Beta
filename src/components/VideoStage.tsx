@@ -17,6 +17,7 @@ interface VideoStageProps {
   onShaderChange: (patch: Partial<VideoShaderSettings>) => void;
   onToggleFullscreen: () => void;
   onTogglePip: () => void;
+  caption?: React.ReactNode;
 }
 
 export function VideoStage({
@@ -29,7 +30,7 @@ export function VideoStage({
   sourceCanvasRef,
   onShaderChange,
   onToggleFullscreen,
-  onTogglePip,
+  onTogglePip,caption,
 }: VideoStageProps) {
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const enhancerRef = useRef<WebGLVideoEnhancer | null>(null);
@@ -218,7 +219,7 @@ export function VideoStage({
   return (
     <div
       ref={containerRef}
-      className="relative w-full aspect-video bg-black rounded-xl overflow-hidden border border-white/[0.08] group select-none"
+      className="video-surface relative w-full aspect-video bg-black rounded-xl overflow-hidden border border-white/[0.08] group select-none"
     >
       {/* Hidden source canvas for procedural demo track (kept visible if WebGL fallback needed) */}
       <canvas
@@ -248,6 +249,7 @@ export function VideoStage({
         />
       )}
 
+      {caption}
       {/* Draggable Before/After Split Comparison Handle */}
       {shader.enabled && shader.splitCompare && useGpuShader && webglActive && (
         <div

@@ -11,6 +11,7 @@ export type WorkspaceTab = 'player' | 'equalizer' | 'lyrics' | 'engine';
 export interface LyricLine {
   time: number;
   text: string;
+  words?: {time:number;text:string}[];
 }
 
 export interface MediaTrack {

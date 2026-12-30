@@ -34,7 +34,7 @@ export function parseLyrics(raw: string): LyricLine[] {
   }
 
   // Detect LRC timestamps [mm:ss.xx]
-  const lrcRegex = /\[(\d{1,2}:\d{2}(?:[.,]\d{1,3})?)\]/g;
+  const lrcRegex = /\[(\d{1,3}:\d{2}(?:[.,]\d{1,3})?)\]/g;
   const parsed: LyricLine[] = [];
 
   for (const row of normalized.split('\n')) {
@@ -46,10 +46,13 @@ export function parseLyrics(raw: string): LyricLine[] {
 
     const matches = [...trimmed.matchAll(lrcRegex)];
     if (matches.length > 0) {
-      const text = trimmed.replace(lrcRegex, '').trim();
+      const body = trimmed.replace(lrcRegex, '').trim();
+      const wordRE=/<(\d{1,3}:\d{2}(?:[.,]\d{1,3})?)>([^<]*)/g;
+      const words=[...body.matchAll(wordRE)].map(m=>({time:parseTimestamp(m[1]),text:m[2]})).filter(w=>w.text.trim());
+      const text=body.replace(/<\d{1,3}:\d{2}(?:[.,]\d{1,3})?>/g,'').trim();
       if (!text) continue;
       for (const m of matches) {
-        parsed.push({ time: parseTimestamp(m[1]), text });
+        parsed.push({ time: parseTimestamp(m[1]), text, ...(words.length&&matches.length===1?{words}:{}) });
       }
     }
   }
