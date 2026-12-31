@@ -252,3 +252,27 @@ input[type="range"].tron-eq-vertical {
 .smart-row{display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border-radius:10px;background:#fff7;}
 
 .smart-caption-status{position:absolute;top:12px;left:12px;z-index:25;background:#181c25bb;color:#fff;border-radius:12px;font-size:10px;padding:5px 9px;max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;}
+
+
+/* 0.5.2 · Fixed spectrum: reserve the lyric lane even when no cue is active.
+   Size responds to the window, never to the text currently being sung. */
+.audio-caption-slot {
+  --caption-lane:clamp(60px,10.5vh,88px);
+  flex:0 0 var(--caption-lane);
+  block-size:var(--caption-lane);
+  min-block-size:var(--caption-lane);
+  max-block-size:var(--caption-lane);
+  min-inline-size:0;
+  align-items:center;
+}
+.audio-caption-slot .karaoke-audio{width:100%;min-width:0;overflow:hidden;}
+.audio-caption-slot .karaoke-current,.audio-caption-slot .karaoke-next{overflow-wrap:anywhere;}
+.audio-caption-slot .karaoke-next{-webkit-line-clamp:1;}
+.audio-graph,.graph-canvas{overflow:hidden;}
+@media(max-height:700px){
+  .audio-caption-slot{--caption-lane:clamp(51px,9vh,65px);}
+}
+@media(max-height:460px){
+  .audio-caption-slot{--caption-lane:38px;}
+  .audio-caption-slot .karaoke-current{-webkit-line-clamp:1;}
+}

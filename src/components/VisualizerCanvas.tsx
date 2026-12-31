@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { audioEngine } from '../engine/audioEngine';
 import { EQ_FREQUENCIES, type VisualizerMode } from '../types/media';
+import { frameDeadline, freshBand, peakColor, stepBand, type SpectrumBand } from '../engine/spectrumMotion';
 
 interface VisualizerCanvasProps {
   mode: VisualizerMode;
@@ -30,7 +31,7 @@ export function VisualizerCanvas({
   className = '',
 }: VisualizerCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const peaksRef = useRef<number[]>([]);
+  const bandsRef = useRef<SpectrumBand[]>([]);
   const particlesRef = useRef<Particle[]>([]);
   const eqBandsRef = useRef<number[]>(eqBands);
   const eqEnabledRef = useRef<boolean>(eqEnabled);
@@ -61,16 +62,19 @@ export function VisualizerCanvas({
     if (!ctx) return;
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let width = canvas.clientWidth || 640;
-    let height = canvas.clientHeight || 200;
+    let width = Math.max(1,canvas.clientWidth);
+    let height = Math.max(1,canvas.clientHeight);
 
     const updateSize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      width = canvas.clientWidth || 640;
-      height = canvas.clientHeight || 200;
-      canvas.width = Math.max(1, Math.floor(width * dpr));
-      canvas.height = Math.max(1, Math.floor(height * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      width = Math.max(1,canvas.clientWidth);
+      height = Math.max(1,canvas.clientHeight);
+      const pixelWidth = Math.max(1, Math.round(width * dpr));
+      const pixelHeight = Math.max(1, Math.round(height * dpr));
+      // Do not clear the canvas backing store when the observed dimensions did not change.
+      if(canvas.width!==pixelWidth)canvas.width=pixelWidth;
+      if(canvas.height!==pixelHeight)canvas.height=pixelHeight;
+      ctx.setTransform(pixelWidth/width, 0, 0, pixelHeight/height, 0, 0);
     };
 
     updateSize();
@@ -79,11 +83,16 @@ export function VisualizerCanvas({
 
     let rafId = 0;
     let lastDraw = 0;
+    let nextDraw = 0;
     const frameInterval = 1000 / Math.max(15, Math.min(60,targetFpsCap));
 
     const draw = (now: number) => {
       rafId = requestAnimationFrame(draw);
-      if (now - lastDraw < (reducedMotion?250:isPlaying?frameInterval:100)) return;
+      const interval=reducedMotion?250:isPlaying?frameInterval:100;
+      const deadline=frameDeadline(now,nextDraw,interval);
+      if(deadline===null)return;
+      nextDraw=deadline;
+      const dt=lastDraw?Math.min(.2,Math.max(0,(now-lastDraw)/1000)):interval/1000;
       lastDraw = now;
 
       ctx.clearRect(0, 0, width, height);
@@ -92,7 +101,8 @@ export function VisualizerCanvas({
       const time = audioEngine.getTimeDomainData();
 
       // Provide subtle living idle curve when paused
-      const hasLiveSignal = Boolean(isPlaying && freq && freq.some((v) => v > 2));
+      // A real silent audio buffer is still real input. Never substitute fake beats mid-song.
+      const hasLiveSignal = Boolean(isPlaying && freq);
       const phase = reducedMotion ? 0 : now * 0.0014;
 
       const sampleBin = (idx: number, total: number): number => {
@@ -130,9 +140,11 @@ export function VisualizerCanvas({
         const gap = Math.max(2, Math.min(4, width / (barCount * 4.5)));
         const barW = (width - gap * (barCount - 1)) / barCount;
 
-        if (peaksRef.current.length !== barCount) {
-          peaksRef.current = new Array(barCount).fill(0);
+        if (bandsRef.current.length !== barCount) {
+          const prior=bandsRef.current;
+          bandsRef.current=Array.from({length:barCount},(_,i)=>prior.length?{...prior[Math.round(i*(prior.length-1)/Math.max(1,barCount-1))]}:freshBand());
         }
+        const usableHeight=Math.max(1,height-Math.min(14,height*.2));
 
         const grad = ctx.createLinearGradient(0, height, 0, 0);
         grad.addColorStop(0, 'rgba(222, 109, 54, 0.25)');
@@ -140,17 +152,10 @@ export function VisualizerCanvas({
         grad.addColorStop(1, 'rgba(255, 174, 113, 0.96)');
 
         for (let i = 0; i < barCount; i++) {
-          const val = sampleBin(i, barCount);
-          const barH = Math.max(2, val * (height - 14));
+          const band=stepBand(bandsRef.current[i],sampleBin(i,barCount),dt);
+          const barH = Math.max(Math.min(2,height), band.level * usableHeight);
           const x = i * (barW + gap);
           const y = height - barH;
-
-          // Peak hold decay
-          if (barH >= peaksRef.current[i]) {
-            peaksRef.current[i] = barH;
-          } else {
-            peaksRef.current[i] = Math.max(0, peaksRef.current[i] - 1.35);
-          }
 
           ctx.fillStyle = mode === 'spectrum-eq' ? 'rgba(222, 109, 54, 0.34)' : grad;
           ctx.beginPath();
@@ -158,8 +163,12 @@ export function VisualizerCanvas({
           ctx.fill();
 
           if (mode === 'bars') {
-            ctx.fillStyle = 'rgba(157, 82, 48, 0.72)';
-            ctx.fillRect(x, Math.max(2, height - peaksRef.current[i] - 3), barW, 1.5);
+            ctx.fillStyle = peakColor(band.peak);
+            const capH=height<35?1.25:2.5;
+            const capY=Math.max(0,Math.min(height-capH,height-Math.max(barH,band.peak*usableHeight)-capH-1));
+            ctx.beginPath();
+            ctx.roundRect(x,capY,barW,capH,capH/2);
+            ctx.fill();
           }
         }
 
@@ -270,7 +279,7 @@ export function VisualizerCanvas({
 
         for (const p of particlesRef.current) {
           if (!reducedMotion) {
-            p.angle += p.speed * (isPlaying ? 1 + bass * 2.2 : 0.35);
+            p.angle += p.speed * (isPlaying ? 1 + bass * 2.2 : 0.35) * dt * 60;
           }
           const energy = sampleBin(p.band, 40);
           const dist = p.radius * maxDim + energy * maxDim * 0.42;
@@ -308,3 +317,4 @@ export function VisualizerCanvas({
     />
   );
 }
+

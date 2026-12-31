@@ -64,3 +64,23 @@ assert.equal(repairLrcTail('[29:00.00][31:00.00]Refren','[30:11.00]Baru',1811),'
 assert.throws(()=>repairLrcTail(oldLong,'',1811));
 assert.equal(canRepairLrc('1\n00:00:01,000 --> 00:00:02,000\nTes'),false);
 console.log('KARAOKE_TAIL_REPAIR_OK');
+
+
+import {freshBand,stepBand,peakColor,frameDeadline} from '../src/engine/spectrumMotion';
+const a=freshBand(),b=freshBand();
+for(let n=0;n<60;n++)stepBand(a,.85,1/60);
+for(let n=0;n<30;n++)stepBand(b,.85,1/30);
+near(a.level,b.level);
+assert.ok(a.peak>=a.level);
+const high=a.level;stepBand(a,0,1/60);
+assert.ok(a.level<high&&a.level>high*.8);
+assert.ok(a.peak>=high-.001);
+for(let n=0;n<120;n++){stepBand(a,0,1/60);assert.ok(a.peak>=a.level);}
+assert.ok(a.peak<.01);
+assert.equal(peakColor(0),'rgb(25, 153, 95)');
+assert.equal(peakColor(1),'rgb(197, 43, 54)');
+for(const hz of [60,59.94,120]){let next=0,frames=0;
+ for(let i=0;i<Math.round(hz*5);i++){const n=frameDeadline(i*1000/hz,next,1000/60);if(n!==null){next=n;frames++;}}
+ assert.ok(frames>=298&&frames<=302,`${hz} Hz: ${frames}`);
+}
+console.log('SPECTRUM_ENVELOPE_PEAK_AND_FRAME_PACING_OK');
