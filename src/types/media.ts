@@ -2,7 +2,7 @@ export type MediaKind = 'audio' | 'video';
 
 export type ComputeMode = 'auto' | 'npu' | 'gpu' | 'eco';
 
-export type VisualizerMode = 'bars' | 'wave' | 'radial' | 'particles' | 'spectrum-eq';
+export type VisualizerMode = 'bars' | 'wave' | 'radial' | 'particles' | 'spectrum-eq' | 'tunnel' | 'prism' | 'ribbons' | 'orbit' | 'milkdrop';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -275,3 +275,4 @@ export const DEFAULT_VIDEO_SHADER: VideoShaderSettings = {
   splitCompare: false,
   splitPosition: 0.5,
 };
+

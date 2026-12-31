@@ -21,8 +21,9 @@ import { LyricsPanel } from './components/LyricsPanel';
 import { PlaylistSidebar } from './components/PlaylistSidebar';
 import { UrlModal } from './components/UrlModal';
 import { VideoStage } from './components/VideoStage';
-import { Splash, OrbitDisc, MiniPlayer, MiniButton, TrayButton } from './components/PearlStudio';
+import { Splash, OrbitDisc, MiniPlayer, MiniButton, TrayButton, ThemePicker } from './components/PearlStudio';
 import { storeFile, removeFile, removeAllFiles, savePlaylist, restorePlaylist } from './engine/playlistStore';
+import {normalizeTheme,THEME_STORAGE} from './engine/studioThemes';
 import { KaraokeCaption } from './components/KaraokeCaption';
 import { SmartSubtitleCaption, SmartSubtitlePanel } from './components/SmartSubtitle';
 import { DEFAULT_SUBTITLE, registerSubtitleSource, removeSubtitleSource, clearSubtitleSources, type SubtitleSettings } from './engine/smartSubtitle';
@@ -80,6 +81,11 @@ const VISUALIZER_MODES: { id: VisualizerMode; label: string }[] = [
   { id: 'radial', label: 'Radial' },
   { id: 'particles', label: 'Partikel' },
   { id: 'spectrum-eq', label: 'EQ Live' },
+  { id: 'tunnel', label: 'Neon Tunnel' },
+  { id: 'prism', label: 'Prisma' },
+  { id: 'ribbons', label: 'Pita Aurora' },
+  { id: 'orbit', label: 'Orbit Kosmik' },
+  { id: 'milkdrop', label: 'MilkDrop Studio' },
 ];
 
 export default function App() {
@@ -89,6 +95,8 @@ export default function App() {
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [urlModalOpen, setUrlModalOpen] = useState(false);
 
+  const [theme,setTheme]=useState(()=>normalizeTheme(loadJson(THEME_STORAGE,'pearl')));
+  useEffect(()=>{try{localStorage.setItem(THEME_STORAGE,JSON.stringify(theme))}catch{}},[theme]);
   const [splash,setSplash]=useState(true);
   const dismissSplash=useCallback(()=>setSplash(false),[]);
   const [mini,setMini]=useState(false);
@@ -851,6 +859,7 @@ export default function App() {
 
   return (
     <div
+      data-theme={theme}
       className={'pearl-app h-screen flex flex-col bg-[#E6E9EE] text-[#22252C] overflow-hidden '+(mini?'mini-mode':'')}
       onDragOver={(e) => {
         e.preventDefault();
@@ -950,7 +959,7 @@ export default function App() {
         </nav>
 
         {/* Zone 3: 1 primary CTA */}
-        <div className='flex items-center gap-2'>{DESKTOP&&desktopHost()&&<><MiniButton/><TrayButton/></>}<button type='button' className='pearl-mini-button hidden md:inline-flex lg:hidden' aria-label='Buka playlist' title='Playlist' onClick={()=>setMobileDrawerOpen(true)}><ListMusic size={16}/></button>
+        <div className='flex items-center gap-2'><ThemePicker theme={theme} onChange={setTheme}/>{DESKTOP&&desktopHost()&&<><MiniButton/><TrayButton/></>}<button type='button' className='pearl-mini-button hidden md:inline-flex lg:hidden' aria-label='Buka playlist' title='Playlist' onClick={()=>setMobileDrawerOpen(true)}><ListMusic size={16}/></button>
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
@@ -1050,7 +1059,7 @@ export default function App() {
 
                     {/* Compact spectrum strip below video */}
                     <div className="video-spectrum bg-[#F2F4F7] border border-black/[0.08] rounded-xl overflow-hidden cursor-pointer" role="button" tabIndex={0} aria-label="Ganti visualizer" onClick={cycleVisualizer} onKeyDown={e=>{if(e.key==="Enter")cycleVisualizer();}}>
-                      <VisualizerCanvas
+                      <VisualizerCanvas compact
                         mode={visualizerMode}
                         isPlaying={isPlaying}
                         eqBands={dsp.bands}
@@ -1114,21 +1123,12 @@ export default function App() {
                         <span className="text-xs font-medium text-[#58616F]">
                           {isPlaying?"Visualizer Audio Real-Time":"Visualizer · Siaga"} · klik grafik untuk mengganti
                         </span>
-                        <div className="flex flex-wrap items-center gap-1 p-1 bg-[#E6E9EE] rounded-lg border border-black/[0.06]">
-                          {VISUALIZER_MODES.map((m) => (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => setVisualizerMode(m.id)}
-                              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                                visualizerMode === m.id
-                                  ? 'bg-[#FFFFFF] text-[#262B35]'
-                                  : 'text-[#58616F] hover:text-[#262B35]'
-                              }`}
-                            >
-                              {m.label}
-                            </button>
-                          ))}
+                        <div className="visualizer-picker">
+                          <button type="button" title="Grafik berikutnya" aria-label="Grafik berikutnya" onClick={cycleVisualizer}>⤻</button>
+                          <select aria-label="Mode visualizer" value={visualizerMode} onChange={e=>setVisualizerMode(e.target.value as VisualizerMode)}>
+                            <optgroup label="Klasik">{VISUALIZER_MODES.slice(0,5).map(m=><option key={m.id} value={m.id}>{m.label}</option>)}</optgroup>
+                            <optgroup label="Neon Studio">{VISUALIZER_MODES.slice(5).map(m=><option key={m.id} value={m.id}>{m.label}</option>)}</optgroup>
+                          </select>
                         </div>
                       </div>
 
@@ -1597,3 +1597,4 @@ function VideoEventBridge({
 
   return null;
 }
+

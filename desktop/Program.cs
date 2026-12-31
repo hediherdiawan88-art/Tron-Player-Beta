@@ -23,7 +23,7 @@ internal sealed class PlayerWindow:Form
     readonly CancellationTokenSource lifetime=new();
     Rectangle restoreBounds; FormWindowState restoreState;
     public PlayerWindow(){
-        Text="Tron Player · Pearl Studio · Karaoke"; Width=1400; Height=900; MinimumSize=new Size(880,560);
+        Text="Tron Player · Neon Studio"; Width=1400; Height=900; MinimumSize=new Size(880,560);
         StartPosition=FormStartPosition.CenterScreen;BackColor=Color.FromArgb(230,233,238);
         try{Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);}catch{}
         Controls.Add(web);
@@ -301,3 +301,4 @@ internal sealed class PlayerWindow:Form
         catch(InvalidOperationException){}
     }
 }
+

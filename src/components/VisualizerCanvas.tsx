@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { audioEngine } from '../engine/audioEngine';
+import { MilkdropCanvas } from './MilkdropCanvas';
 import { EQ_FREQUENCIES, type VisualizerMode } from '../types/media';
 import { frameDeadline, freshBand, peakColor, stepBand, type SpectrumBand } from '../engine/spectrumMotion';
 
@@ -11,6 +12,7 @@ interface VisualizerCanvasProps {
   eqEnabled: boolean;
   targetFpsCap?: number;
   className?: string;
+  compact?:boolean;
 }
 
 interface Particle {
@@ -22,7 +24,14 @@ interface Particle {
   band: number;
 }
 
-export function VisualizerCanvas({
+export function VisualizerCanvas(props:VisualizerCanvasProps) {
+  if(props.mode==='milkdrop'&&!props.compact&&props.visible!==false){
+    return <MilkdropCanvas playing={props.isPlaying} visible={true} fpsCap={props.targetFpsCap??60} fallback={<ClassicVisualizerCanvas {...props} mode="radial"/>}/>;
+  }
+  return <ClassicVisualizerCanvas {...props} mode={props.mode==='milkdrop'?'bars':props.mode}/>;
+}
+
+function ClassicVisualizerCanvas({
   mode,
   isPlaying, visible=true,
   eqBands,
@@ -124,8 +133,11 @@ export function VisualizerCanvas({
         return Math.max(0.03, gentle * (isPlaying ? 1.15 : 0.85));
       };
 
+      const theme=canvas.closest<HTMLElement>('.pearl-app')?.dataset.theme||'pearl';
+      const colors=theme==='midnight'?['#7cafff','#7fe9fb','#c0abff']:theme==='aurora'?['#73eac5','#b298ff','#e1f188']:['#e78b4f','#39d4ef','#ffc482'];
+      const dark=theme!=='pearl';
       // Subtle horizontal baseline grid
-      ctx.strokeStyle = 'rgba(95,88,78,0.05)';
+      ctx.strokeStyle = dark?'rgba(180,190,210,0.08)':'rgba(95,88,78,0.05)';
       ctx.lineWidth = 1;
       for (let g = 1; g < 4; g++) {
         const y = (height / 4) * g;
@@ -147,9 +159,9 @@ export function VisualizerCanvas({
         const usableHeight=Math.max(1,height-Math.min(14,height*.2));
 
         const grad = ctx.createLinearGradient(0, height, 0, 0);
-        grad.addColorStop(0, 'rgba(222, 109, 54, 0.25)');
-        grad.addColorStop(0.55, 'rgba(222, 109, 54, 0.78)');
-        grad.addColorStop(1, 'rgba(255, 174, 113, 0.96)');
+        grad.addColorStop(0, dark?colors[0]+'28':'rgba(222, 109, 54, 0.25)');
+        grad.addColorStop(.55,dark?colors[0]+'c8':'rgba(222, 109, 54, 0.78)');
+        grad.addColorStop(1,dark?colors[2]:'rgba(255, 174, 113, 0.96)');
 
         for (let i = 0; i < barCount; i++) {
           const band=stepBand(bandsRef.current[i],sampleBin(i,barCount),dt);
@@ -205,7 +217,7 @@ export function VisualizerCanvas({
       } else if (mode === 'wave') {
         const midY = height / 2;
         ctx.beginPath();
-        ctx.strokeStyle = '#dc6d36';
+        ctx.strokeStyle = dark?colors[0]:'#dc6d36';
         ctx.lineWidth = 2;
 
         if (hasLiveSignal && time) {
@@ -271,6 +283,28 @@ export function VisualizerCanvas({
           ctx.lineTo(cx + Math.cos(angle) * r2, cy + Math.sin(angle) * r2);
           ctx.stroke();
         }
+      } else if (mode==='tunnel'||mode==='prism'||mode==='ribbons'||mode==='orbit') {
+        const cx=width/2,cy=height/2,dim=Math.min(width,height),bass=sampleBin(2,32);
+        const clock=phase*.60,energy=hasLiveSignal?bass:.12;
+        const bg=ctx.createRadialGradient(cx,cy,0,cx,cy,Math.max(width,height)*.72);
+        bg.addColorStop(0,dark?'#141c31':'#e9eaf6');bg.addColorStop(1,dark?'#090e18':'#f3f5fa');
+        ctx.fillStyle=bg;ctx.fillRect(0,0,width,height);
+        if(mode==='tunnel'){
+          for(let i=0;i<21;i++){
+            const z=((i/21+clock*.17)%1),r=dim*.027+z*z*dim*.64;
+            ctx.strokeStyle=colors[i%2]+Math.round(80+z*120).toString(16).padStart(2,'0');ctx.lineWidth=1+z*2.5+energy*2;
+            ctx.beginPath();for(let j=0;j<=64;j++){const a=j/64*2*Math.PI,rr=r*(1+.07*Math.sin(a*8+clock*3+i));const x=cx+Math.cos(a)*rr*1.6,y=cy+Math.sin(a)*rr;if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.stroke();
+          }
+        }else if(mode==='prism'){
+          for(let layer=0;layer<6;layer++){ctx.strokeStyle=colors[layer%3]+(dark?'ce':'bc');ctx.lineWidth=1.6;ctx.beginPath();
+            for(let j=0;j<=192;j++){const a=j/192*Math.PI*2;const petal=Math.abs(Math.cos(a*(3+layer%3)+clock*.5+layer*.8));const r=dim*(.08+layer*.042+petal*(.09+sampleBin(layer*4,32)*.11));const x=cx+Math.cos(a+clock*.12)*r*1.35,y=cy+Math.sin(a+clock*.12)*r;if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.stroke();}
+        }else if(mode==='ribbons'){
+          for(let row=0;row<10;row++){ctx.beginPath();ctx.strokeStyle=colors[row%3]+Math.round(60+row*17).toString(16).padStart(2,'0');ctx.lineWidth=1.3+row*.2;
+            for(let j=0;j<=110;j++){const u=j/110,amp=sampleBin(Math.floor(u*48),48);const y=cy+(row-4.5)*dim*.028+(Math.sin(u*13+clock+row*.28)*(.06+amp*.20)+Math.cos(u*24-clock*.8+row*.17)*.035)*dim;const x=u*width;if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.stroke();}
+        }else{
+          for(let ring=1;ring<=4;ring++){const r=dim*(.08+ring*.085);ctx.strokeStyle=colors[(ring-1)%3]+'44';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(cx,cy,r*1.5,r,clock*.1,0,Math.PI*2);ctx.stroke();
+            for(let j=0;j<18;j++){const a=j/18*2*Math.PI+clock*(ring%2?1:-1)/ring;const e=sampleBin(j+ring*5,40);ctx.fillStyle=colors[(j+ring)%3];ctx.beginPath();ctx.arc(cx+Math.cos(a)*r*1.5,cy+Math.sin(a)*r,1+e*4.2,0,Math.PI*2);ctx.fill();}}
+        }
       } else if (mode === 'particles') {
         const cx = width / 2;
         const cy = height / 2;
@@ -317,4 +351,5 @@ export function VisualizerCanvas({
     />
   );
 }
+
 

@@ -84,3 +84,13 @@ for(const hz of [60,59.94,120]){let next=0,frames=0;
  assert.ok(frames>=298&&frames<=302,`${hz} Hz: ${frames}`);
 }
 console.log('SPECTRUM_ENVELOPE_PEAK_AND_FRAME_PACING_OK');
+
+
+import {normalizeTheme,THEMES} from '../src/engine/studioThemes';
+import {makeMilkdropPreset,MILKDROP_NAMES} from '../src/engine/milkdropPresets';
+assert.equal(normalizeTheme('unknown'),'pearl');
+assert.equal(new Set(THEMES.map(x=>normalizeTheme(x.id))).size,4);
+assert.equal(new Set(MILKDROP_NAMES).size,5);
+assert.equal(new Set(MILKDROP_NAMES.map((_,i)=>makeMilkdropPreset(i).comp)).size,5);
+assert.ok(MILKDROP_NAMES.every((_,i)=>typeof makeMilkdropPreset(i).frame_eqs==='function'));
+console.log('NEON_THEME_AND_ORIGINAL_MILKDROP_PRESETS_OK');
