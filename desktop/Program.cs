@@ -15,6 +15,7 @@ internal sealed class PlayerWindow:Form
     const string CodecOrigin="https://troncodec.example";
     readonly WebView2 web=new(){Dock=DockStyle.Fill,DefaultBackgroundColor=Color.FromArgb(230,233,238)};
     bool fullscreen,mini,switching,lyricsBusy,inTray;
+    string currentTheme="pearl";
     CancellationTokenSource? captionJob;
     CancellationTokenSource? codecJob;
     CancellationTokenSource? subtitleJob;
@@ -39,7 +40,8 @@ internal sealed class PlayerWindow:Form
         menu.Items.Add("Keluar",null,(_,_)=>Close());
         tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>RestoreMain();
 
-        Shown+=async (_,_)=>await Init();
+        HandleCreated+=(_,_)=>ApplyTitleBarTheme();
+        Shown+=async (_,_)=>{ApplyTitleBarTheme();await Init();};
         Resize+=(_,_)=>{if(switching||mini||fullscreen)return;if(WindowState==FormWindowState.Minimized&&web.CoreWebView2!=null) BeginInvoke(new Action(EnterMini));else if(WindowState!=FormWindowState.Minimized)lastMainState=WindowState;};
         FormClosing+=(_,_)=>{lifetime.Cancel();captionJob?.Cancel();codecJob?.Cancel();subtitleJob?.Cancel();tray.Visible=false;};
         FormClosed+=(_,_)=>{tray.Dispose();menu.Dispose();};
@@ -79,7 +81,7 @@ internal sealed class PlayerWindow:Form
                     WindowState=FormWindowState.Normal; FormBorderStyle=FormBorderStyle.None;
                     Bounds=Screen.FromControl(this).Bounds;
                 } else if(!core.ContainsFullScreenElement&&fullscreen) {
-                    fullscreen=false;FormBorderStyle=FormBorderStyle.Sizable;Bounds=restoreBounds;WindowState=restoreState;
+                    fullscreen=false;FormBorderStyle=FormBorderStyle.Sizable;Bounds=restoreBounds;WindowState=restoreState;ApplyTitleBarTheme();
                 }
             };
             core.ProcessFailed+=(_,e)=>{if(!IsDisposed)Text="Tron Player · proses media gagal, buka ulang aplikasi";}
@@ -92,6 +94,7 @@ internal sealed class PlayerWindow:Form
         }
     }
 
+    void ApplyTitleBarTheme(){if(IsHandleCreated&&!IsDisposed)TitleBarTheme.Apply(Handle,currentTheme);}
     void Send(object value){if(!IsDisposed&&web.CoreWebView2!=null)web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(value));}
     void CaptureMain(){
         miniRestoreState=WindowState==FormWindowState.Minimized?lastMainState:WindowState;
@@ -132,7 +135,7 @@ internal sealed class PlayerWindow:Form
         switching=true;
         try{
             mini=false;inTray=false;Opacity=1;TopMost=false;ShowInTaskbar=true;
-            FormBorderStyle=FormBorderStyle.Sizable;MinimumSize=new Size(880,560);Bounds=miniRestoreBounds;WindowState=miniRestoreState;
+            FormBorderStyle=FormBorderStyle.Sizable;MinimumSize=new Size(880,560);Bounds=miniRestoreBounds;WindowState=miniRestoreState;ApplyTitleBarTheme();
             Send(new{type="mini",active=false,tray=false});Show();tray.Visible=false;Activate();
         }finally{switching=false;}
     }
@@ -252,6 +255,9 @@ internal sealed class PlayerWindow:Form
             using var doc=JsonDocument.Parse(e.WebMessageAsJson);
             var root=doc.RootElement;if(root.ValueKind!=JsonValueKind.Object||!root.TryGetProperty("command",out var command))return;
             switch(command.GetString()){
+                case "theme":
+                    if(root.TryGetProperty("theme",out var themeValue)&&themeValue.ValueKind==JsonValueKind.String){var theme=themeValue.GetString();if(TitleBarTheme.TryPalette(theme,out _,out _,out _)&&theme!=null){currentTheme=theme;ApplyTitleBarTheme();}}
+                    return;
                 case "mini":EnterMini();return;
                 case "restore":RestoreMain();return;
                 case "tray":HideToTray();return;

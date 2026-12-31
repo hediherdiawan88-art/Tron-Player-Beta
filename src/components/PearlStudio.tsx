@@ -1,8 +1,7 @@
-import {useEffect,useRef} from 'react';
+import {useEffect,useState} from 'react';
 import {Maximize2,Minimize2,Play,Pause,SkipForward,SkipBack,PanelBottomClose,Palette} from 'lucide-react';
 import {VisualizerCanvas} from './VisualizerCanvas';
 import {hostCommand} from '../engine/nativeBridge';
-import {audioEngine} from '../engine/audioEngine';
 import {THEMES,type StudioTheme} from '../engine/studioThemes';
 import tronLogo from '../assets/branding/tron-logo.png';
 import type {MediaTrack,VisualizerMode} from '../types/media';
@@ -18,28 +17,15 @@ export function Splash({onDone}:{onDone:()=>void}){
 export function ThemePicker({theme,onChange}:{theme:StudioTheme;onChange:(theme:StudioTheme)=>void}){
  return <label className="theme-picker" title="Ganti tema" aria-label="Ganti tema"><Palette size={16} aria-hidden="true"/><select aria-label="Tema player" value={theme} onChange={e=>onChange(e.target.value as StudioTheme)}>{THEMES.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>;
 }
-export function OrbitDisc({track,playing}:{track:MediaTrack,playing:boolean}){
- const ring=useRef<HTMLDivElement>(null),outer=useRef<HTMLDivElement>(null);
- const rotation=useRef(0),velocity=useRef(0);
- useEffect(()=>{
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if(reduced){velocity.current=0;return;}
-  let raf=0,last=0,sampled=0,energy=0;
-  const animate=(now:number)=>{
-    const dt=last?Math.min(.08,(now-last)/1000):1/60;last=now;
-    const target=playing?24:0;
-    velocity.current+=(target-velocity.current)*(-Math.expm1(-dt/(playing?.35:.26)));
-    rotation.current=(rotation.current+velocity.current*dt)%360;
-    if(ring.current)ring.current.style.transform=`rotate(${rotation.current}deg)`;
-    if(now-sampled>90){sampled=now;const freq=audioEngine.getFrequencyData();energy=playing&&freq?(freq[2]+freq[4]+freq[7])/765:0;outer.current?.style.setProperty('--disc-energy',String(energy));}
-    if(playing||velocity.current>.08)raf=requestAnimationFrame(animate);
-  };
-  if(playing||velocity.current>.08)raf=requestAnimationFrame(animate);
-  return ()=>cancelAnimationFrame(raf);
- },[playing]);
- return <div ref={outer} className={'pearl-disc studio-disc '+(playing?'disc-playing':'')} aria-label={track.title+' · cakram Tron Player'}>
+export function OrbitDisc({track}:{track:MediaTrack}){
+ // Dedicated user preference: independent from audio duration, beat, paused state,
+ // GPU render loop and system animation-effects setting. Click to stop/start only the disc.
+ const [spinning,setSpinning]=useState(()=>{try{return localStorage.getItem('tron_disc_spin_v1')!=='0'}catch{return true}});
+ const toggle=()=>setSpinning(v=>!v);
+ useEffect(()=>{try{localStorage.setItem('tron_disc_spin_v1',spinning?'1':'0')}catch{}},[spinning]);
+ return <div role="button" tabIndex={0} aria-pressed={spinning} title={spinning?'Klik untuk hentikan putaran cakram':'Klik untuk putar cakram'} aria-label={spinning?'Hentikan putaran cakram':'Putar cakram'} onClick={toggle} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggle()}}} className={'pearl-disc studio-disc '+(spinning?'disc-constant-spin':'disc-spin-paused')} data-track={track.id}>
    <div className="studio-disc-shell"/>
-   <div ref={ring} className="studio-disc-rotor" style={{transform:`rotate(${rotation.current}deg)`}}><div className="studio-disc-segments"/><div className="studio-disc-sweep"/><div className="studio-disc-marker"/></div>
+   <div className="studio-disc-rotor"><div className="studio-disc-segments"/><div className="studio-disc-sweep"/><div className="studio-disc-marker"/></div>
    <div className="studio-disc-core"><img src={tronLogo} alt="TRON PLAYER"/></div>
    <div className="studio-disc-glass"/>
  </div>

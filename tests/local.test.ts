@@ -94,3 +94,9 @@ assert.equal(new Set(MILKDROP_NAMES).size,5);
 assert.equal(new Set(MILKDROP_NAMES.map((_,i)=>makeMilkdropPreset(i).comp)).size,5);
 assert.ok(MILKDROP_NAMES.every((_,i)=>typeof makeMilkdropPreset(i).frame_eqs==='function'));
 console.log('NEON_THEME_AND_ORIGINAL_MILKDROP_PRESETS_OK');
+
+import {VISUALIZER_MODES,normalizeVisualizerMode} from '../src/engine/visualizerModes';
+assert.equal(VISUALIZER_MODES.length,7);
+for(const id of ['tunnel','prism','orbit','unknown',null])assert.equal(normalizeVisualizerMode(id),'bars');
+for(const {id} of VISUALIZER_MODES)assert.equal(normalizeVisualizerMode(id),id);
+console.log('VISUALIZER_REMOVED_MODES_MIGRATION_OK');

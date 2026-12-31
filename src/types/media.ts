@@ -2,7 +2,7 @@ export type MediaKind = 'audio' | 'video';
 
 export type ComputeMode = 'auto' | 'npu' | 'gpu' | 'eco';
 
-export type VisualizerMode = 'bars' | 'wave' | 'radial' | 'particles' | 'spectrum-eq' | 'tunnel' | 'prism' | 'ribbons' | 'orbit' | 'milkdrop';
+export type VisualizerMode = 'bars' | 'wave' | 'radial' | 'particles' | 'spectrum-eq' | 'ribbons' | 'milkdrop';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 

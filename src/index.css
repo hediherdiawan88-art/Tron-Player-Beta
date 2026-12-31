@@ -370,3 +370,20 @@ input[type="range"].tron-eq-vertical {
 /* Theme switches must never briefly paint light buttons under light text. */
 .pearl-app:not([data-theme=pearl]) button{transition:transform .16s ease,box-shadow .16s ease!important;}
 .pearl-app:not([data-theme=pearl]) aside .group{transition-property:opacity,transform!important;}
+
+/* 0.6.1 · user-controlled continuous outer disc, one turn every 8 seconds.
+   This single opt-in animation is independent of system motion preferences.
+   All other reduced-motion rules remain intact. */
+@keyframes studio-disc-constant-turn{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.studio-disc .studio-disc-rotor{
+ animation-name:studio-disc-constant-turn!important;
+ animation-duration:8s!important;
+ animation-timing-function:linear!important;
+ animation-iteration-count:infinite!important;
+ animation-play-state:running;
+ transform-origin:50% 50%;
+}
+.studio-disc.disc-spin-paused .studio-disc-rotor{animation-play-state:paused!important}
+.studio-disc[role=button]{cursor:pointer}
+.studio-disc[role=button]:focus-visible{outline:2px solid var(--tron-accent);outline-offset:4px}
+.studio-disc-marker{background:conic-gradient(from 0deg,#fff 0deg 3deg,#ff751e 3deg 17deg,#fff5d8 17deg 22deg,transparent 22deg 360deg);opacity:1;}

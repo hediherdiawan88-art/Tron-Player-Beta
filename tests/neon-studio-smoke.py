@@ -28,8 +28,8 @@ with sync_playwright() as p:
  a=rot.evaluate('(e)=>getComputedStyle(e).transform');z=core.evaluate('(e)=>getComputedStyle(e).transform');page.wait_for_timeout(800)
  assert a!=rot.evaluate('(e)=>getComputedStyle(e).transform') and z==core.evaluate('(e)=>getComputedStyle(e).transform')=='none'
  print('OUTER_ROTATES_CENTER_FIXED',flush=True)
- page.evaluate("document.querySelector('audio').pause()");page.wait_for_timeout(1700)
- a=rot.evaluate('(e)=>getComputedStyle(e).transform');page.wait_for_timeout(500);assert a==rot.evaluate('(e)=>getComputedStyle(e).transform')
+ page.evaluate("document.querySelector('audio').pause()");page.wait_for_timeout(500)
+ a=rot.evaluate('(e)=>getComputedStyle(e).transform');page.wait_for_timeout(500);assert a!=rot.evaluate('(e)=>getComputedStyle(e).transform')
  page.evaluate("document.querySelector('audio').play()")
  for theme in ['pearl','neon','midnight','aurora']:
   page.get_by_role('combobox',name='Tema player').select_option(theme)
@@ -47,10 +47,10 @@ with sync_playwright() as p:
  page.get_by_role('button',name='Putar',exact=True).first.click()
  page.wait_for_function("!document.querySelector('audio').paused",timeout=10000)
  sel=page.get_by_role('combobox',name='Mode visualizer')
- assert len(sel.locator('option').all())==10
- for mode in ['bars','wave','radial','particles','spectrum-eq','tunnel','prism','ribbons','orbit']:
+ assert len(sel.locator('option').all())==7
+ for mode in ['bars','wave','radial','particles','spectrum-eq','ribbons']:
   sel.select_option(mode);page.wait_for_timeout(160);assert page.locator('.graph-canvas canvas').count()==1
- print('NINE_CANVAS_MODES_OK',flush=True)
+ print('SIX_CANVAS_MODES_OK',flush=True)
  sel.select_option('milkdrop')
  page.wait_for_function("['ready','fallback'].includes(document.querySelector('.milkdrop-stage')?.dataset.renderer)",timeout=30000)
  status=page.locator('.milkdrop-stage').get_attribute('data-renderer');print('MILKDROP_RENDERER',status,flush=True)

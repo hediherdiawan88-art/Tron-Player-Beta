@@ -9,7 +9,7 @@ float drive=clamp(bass_att*.32+mid_att*.12+treb_att*.08,0.0,1.0);
 vec3 trail=texture(sampler_main,uv).rgb;
 `;
 const programs=[
- {name:'Neon Tunnel',body:`
+ {name:'Tron Tunnel',body:`
  float z=1.0/max(rr,.055);
  float hoops=pow(.5+.5*cos(z*2.3-time*2.15+drive*.65),14.0);
  float beams=pow(.5+.5*cos(aa*10.0+time*.27+rr*3.0),16.0);

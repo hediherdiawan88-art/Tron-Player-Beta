@@ -1,5 +1,6 @@
 type Host = { postMessage:(value:unknown)=>void;postMessageWithAdditionalObjects?:(value:unknown,objects:unknown[])=>void;addEventListener:(type:string,cb:(e:MessageEvent)=>void)=>void;removeEventListener:(type:string,cb:(e:MessageEvent)=>void)=>void };
 export function desktopHost():Host|undefined{return (window as unknown as {chrome?:{webview?:Host}}).chrome?.webview;}
+export function setNativeTheme(theme:'pearl'|'neon'|'midnight'|'aurora'){desktopHost()?.postMessage({command:'theme',theme});}
 export function hostCommand(command:'restore'|'mini'|'tray'|'close'|'lyrics-cancel'){desktopHost()?.postMessage({command});}
 export function transcribe(mode:'offline'|'online',trackTitle:string,onProgress:(stage:string)=>void,startSeconds=0):Promise<{lrc:string;removed:number}>{
  const host=desktopHost();if(!host)return Promise.reject(Error('Transkripsi memerlukan aplikasi Windows.'));

@@ -24,11 +24,12 @@ import { VideoStage } from './components/VideoStage';
 import { Splash, OrbitDisc, MiniPlayer, MiniButton, TrayButton, ThemePicker } from './components/PearlStudio';
 import { storeFile, removeFile, removeAllFiles, savePlaylist, restorePlaylist } from './engine/playlistStore';
 import {normalizeTheme,THEME_STORAGE} from './engine/studioThemes';
+import {VISUALIZER_MODES,normalizeVisualizerMode} from './engine/visualizerModes';
 import { KaraokeCaption } from './components/KaraokeCaption';
 import { SmartSubtitleCaption, SmartSubtitlePanel } from './components/SmartSubtitle';
 import { DEFAULT_SUBTITLE, registerSubtitleSource, removeSubtitleSource, clearSubtitleSources, type SubtitleSettings } from './engine/smartSubtitle';
 import { useSmartSubtitle } from './engine/useSmartSubtitle';
-import { desktopHost, transcribe, hostCommand } from './engine/nativeBridge';
+import { desktopHost, transcribe, hostCommand, setNativeTheme } from './engine/nativeBridge';
 import {repairLrcTail} from './engine/repairLyrics';
 import { AUDIO_EXT, VIDEO_EXT, CODEC_ACCEPT, requiresCodec, prepareCodec, deleteCodec, clearCodec } from './engine/codec';
 import { VisualizerCanvas } from './components/VisualizerCanvas';
@@ -75,19 +76,6 @@ function loadJson<T>(key: string, fallback: T): T {
 
 const LYRIC_EXT = /\.(lrc|srt|vtt|txt)$/i;
 
-const VISUALIZER_MODES: { id: VisualizerMode; label: string }[] = [
-  { id: 'bars', label: 'Spektrum' },
-  { id: 'wave', label: 'Gelombang' },
-  { id: 'radial', label: 'Radial' },
-  { id: 'particles', label: 'Partikel' },
-  { id: 'spectrum-eq', label: 'EQ Live' },
-  { id: 'tunnel', label: 'Neon Tunnel' },
-  { id: 'prism', label: 'Prisma' },
-  { id: 'ribbons', label: 'Pita Aurora' },
-  { id: 'orbit', label: 'Orbit Kosmik' },
-  { id: 'milkdrop', label: 'MilkDrop Studio' },
-];
-
 export default function App() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('player');
   const [rightTab, setRightTab] = useState<'playlist' | 'lyrics'>('playlist');
@@ -96,7 +84,7 @@ export default function App() {
   const [urlModalOpen, setUrlModalOpen] = useState(false);
 
   const [theme,setTheme]=useState(()=>normalizeTheme(loadJson(THEME_STORAGE,'pearl')));
-  useEffect(()=>{try{localStorage.setItem(THEME_STORAGE,JSON.stringify(theme))}catch{}},[theme]);
+  useEffect(()=>{try{localStorage.setItem(THEME_STORAGE,JSON.stringify(theme))}catch{};if(DESKTOP)setNativeTheme(theme);},[theme]);
   const [splash,setSplash]=useState(true);
   const dismissSplash=useCallback(()=>setSplash(false),[]);
   const [mini,setMini]=useState(false);
@@ -131,7 +119,7 @@ export default function App() {
   const [customPresets, setCustomPresets] = useState<EqPreset[]>(() => loadJson(STORAGE_KEYS.presets, []));
   const [shader, setShader] = useState<VideoShaderSettings>(() => loadJson(STORAGE_KEYS.shader, DEFAULT_VIDEO_SHADER));
   const [computeMode, setComputeMode] = useState<ComputeMode>(() => loadJson(STORAGE_KEYS.compute, 'auto'));
-  const [visualizerMode, setVisualizerMode] = useState<VisualizerMode>(() => loadJson(STORAGE_KEYS.visualizer, 'bars'));
+  const [visualizerMode, setVisualizerMode] = useState<VisualizerMode>(() => normalizeVisualizerMode(loadJson(STORAGE_KEYS.visualizer, 'bars')));
 
   const [capabilities, setCapabilities] = useState<HardwareCapabilities | null>(null);
   const [aiGoal, setAiGoal] = useState('Keseimbangan studio jernih dan detail alami');
@@ -1073,7 +1061,7 @@ export default function App() {
                   <div className="audio-fit">
                     {/* Audio Hero Split */}
                     <div className="audio-hero">
-                      <OrbitDisc track={currentTrack} playing={isPlaying&&!mini}/>
+                      <OrbitDisc track={currentTrack}/>
                       <div className="min-w-0 audio-details">
                         <div className="space-y-1.5">
                           <div className="text-xs text-[#58616F]">
